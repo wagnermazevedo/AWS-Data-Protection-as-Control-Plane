@@ -26,6 +26,7 @@ _ids = itertools.count(1)
 
 LAB = {"dp-lab": "true", "Environment": "lab"}
 INSECURE, EXCEPTION, PROD_BUCKET = "dp-lab-insecure-1a2b3c4d", "dp-lab-exception-1a2b3c4d", "prod-invoices"
+PII_BUCKET = "dp-lab-pii-1a2b3c4d"
 LAB_KEY, PROD_KEY, AWS_KEY = "1111aaaa-0000-4000-8000-00000000000a", "2222bbbb-0000-4000-8000-00000000000b", "3333cccc-0000-4000-8000-00000000000c"
 SECRET, PROD_SECRET = "dp-lab/demo-app/db-password", "prod/payments/api-key"
 QUEUE, PROD_QUEUE = "dp-lab-orders", "prod-orders"
@@ -35,6 +36,7 @@ LAB_CERT, PROD_CERT = "aaaaaaaa-1111-4222-8333-444444444441", "bbbbbbbb-1111-422
 LAB_POLICY, PROD_POLICY = "dp-control-plane-lab-LabDataAdmin-1A2B3C", "prod-app-policy"
 OU_ID, OU_NAME = "ou-ab12-cdef3456", "SCP-Lab"
 ROOT_ID = "r-ab12"
+ORG_ID = "o-abcd123456"
 
 
 def _err(code, msg="fake"):
@@ -294,7 +296,22 @@ class FakeOrg(FakeService):
     def list_roots(self, **kw):
         self._check("list_roots", kw)
         self._management()
-        return {"Roots": [{"Id": ROOT_ID, "Name": "Root"}]}
+        types = [{"Type": "SERVICE_CONTROL_POLICY", "Status": "ENABLED"}]
+        if self.world.rcp_enabled:
+            types.append({"Type": "RESOURCE_CONTROL_POLICY", "Status": "ENABLED"})
+        return {"Roots": [{"Id": ROOT_ID, "Name": "Root", "PolicyTypes": types}]}
+
+    def describe_organization(self, **kw):
+        self._check("describe_organization", kw)
+        self._management()
+        return {"Organization": {"Id": ORG_ID}}
+
+    def enable_policy_type(self, **kw):
+        self._check("enable_policy_type", kw)
+        self._management()
+        if kw["PolicyType"] == "RESOURCE_CONTROL_POLICY":
+            self.world.rcp_enabled = True
+        return {}
 
     def list_organizational_units_for_parent(self, **kw):
         self._check("list_organizational_units_for_parent", kw)
@@ -305,7 +322,7 @@ class FakeOrg(FakeService):
     def list_policies(self, **kw):
         self._check("list_policies", kw)
         self._management()
-        return {"Policies": [{"Id": i, "Name": p["name"]} for i, p in self.world.scps.items()]}
+        return {"Policies": [{"Id": i, "Name": p["name"]} for i, p in self.world.scps.items() if p["type"] == kw["Filter"]]}
 
     def describe_policy(self, **kw):
         self._check("describe_policy", kw)
@@ -321,7 +338,9 @@ class FakeOrg(FakeService):
         self._management()
         json.loads(kw["Content"])
         pid = f"p-{next(_ids):08d}"
-        self.world.scps[pid] = {"name": kw["Name"], "content": kw["Content"], "targets": [],
+        if kw["Type"] == "RESOURCE_CONTROL_POLICY" and not self.world.rcp_enabled:
+            raise _err("PolicyTypeNotEnabledException")
+        self.world.scps[pid] = {"name": kw["Name"], "type": kw["Type"], "content": kw["Content"], "targets": [],
                                 "tags": {t["Key"]: t["Value"] for t in kw.get("Tags", [])}}
         return {"Policy": {"PolicySummary": {"Id": pid, "Name": kw["Name"]}, "Content": kw["Content"]}}
 
@@ -457,6 +476,7 @@ class World:
         self.bucket_metrics = {}  # (bucket, métrica, StorageType) -> valor
         self.org_management = True
         self.scps = {}
+        self.rcp_enabled = False
         self.ebs_default, self.ebs_default_key = False, "alias/aws/ebs"
         self.volumes, self.dbs, self.certs, self.iam_policies = {}, {}, {}, {}
 
@@ -467,6 +487,12 @@ class World:
         self.add_bucket(INSECURE, LAB, sse_s3, account_read, pab=None)  # DP.17: sem Block Public Access
         self.add_bucket(EXCEPTION, {**LAB, "dp-exception": "Integracao legada sem suporte a SSE-KMS ate 2026-12-31",
                                     "exception-owner": "data-platform-team"}, sse_s3)
+        kms_enc = {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "aws:kms"}, "BucketKeyEnabled": True}]}
+        tls = json.dumps({"Version": "2012-10-17", "Statement": [{
+            "Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": "s3:*",
+            "Resource": [f"arn:aws:s3:::{PII_BUCKET}", f"arn:aws:s3:::{PII_BUCKET}/*"],
+            "Condition": {"Bool": {"aws:SecureTransport": "false"}}}]})
+        self.add_bucket(PII_BUCKET, {**LAB, "data-class": "mock-pii"}, kms_enc, tls)  # conforme: só serve para o Macie
         self.add_bucket(PROD_BUCKET, {}, sse_s3)
 
         self.add_key(LAB_KEY, LAB, rotation=False)

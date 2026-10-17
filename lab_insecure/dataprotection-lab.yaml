@@ -72,6 +72,51 @@ Resources:
         - Key: exception-owner
           Value: data-platform-team
 
+  # Prática 4 (DP.8 e DP.15): bucket com dados FICTÍCIOS que parecem dado pessoal (PII), para o Macie achar.
+  # Está em conformidade de propósito (SSE-KMS com Bucket Key, TLS obrigatório, acesso público bloqueado):
+  # o único assunto dele é "tem dado pessoal aqui?". O script 99 grava os arquivos de mentira.
+  PiiBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub
+        - "dp-lab-pii-${Suffix}"
+        - Suffix: !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+        - Key: data-class
+          Value: mock-pii
+
+  PiiBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref PiiBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt PiiBucket.Arn
+              - !Sub "${PiiBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
   # DP.3: chave do cliente sem rotação. No delete da stack, a exclusão é agendada para 7 dias.
   LabKey:
     Type: AWS::KMS::Key
@@ -165,6 +210,8 @@ Outputs:
     Value: !Ref InsecureBucket
   ExceptionBucketName:
     Value: !Ref ExceptionBucket
+  PiiBucketName:
+    Value: !Ref PiiBucket
   LabKeyId:
     Value: !Ref LabKey
   LabKeyAlias:

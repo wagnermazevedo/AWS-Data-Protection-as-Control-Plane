@@ -1,0 +1,11 @@
+id: DP.18
+title: "RCP de perímetro de dados (TLS e só acesso de dentro da organização) anexada"
+decision: AUTO
+action: org_rcp_data_perimeter
+severity: HIGH
+note: "Roda só na conta de gerenciamento. A RCP vale nos RECURSOS (S3, SQS, KMS e Secrets Manager) das contas-membro da OU, para qualquer principal, inclusive os de fora da organização. Serviços da AWS ficam fora da regra de organização."
+params:
+  target_name: SCP-Lab      # a mesma OU de teste do DP.9. Nunca a raiz, a menos que você coloque allow_root: true
+mitre:
+  - T1530      # Data from Cloud Storage
+  - T1557      # Adversary-in-the-Middle

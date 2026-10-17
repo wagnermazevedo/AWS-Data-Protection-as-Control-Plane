@@ -22,6 +22,7 @@ SCRIPT = os.path.join(REPO, "scripts", "99_dataprotection_lab_setup.py")
 TEMPLATE = os.path.join(REPO, "lab_insecure", "dataprotection-lab.yaml")
 STACK = "dp-control-plane-lab"
 INSECURE, EXCEPTION = "dp-lab-insecure-1a2b3c4d", "dp-lab-exception-1a2b3c4d"
+PII = "dp-lab-pii-1a2b3c4d"
 MODULE_KEY = "9999aaaa-0000-4000-8000-00000000099f"
 MODULE_ARN = f"arn:aws:kms:us-east-1:210987654321:key/{MODULE_KEY}"
 
@@ -48,6 +49,7 @@ class CfnRecorder(Recorder):
 
 CERT_ARN = "arn:aws:acm:us-east-1:210987654321:certificate/aaaaaaaa-1111-4222-8333-444444444441"
 SCP_ID = "p-12345678"
+RCP_ID = "p-87654321"
 POLICY_ARN = "arn:aws:iam::210987654321:policy/dp-control-plane-lab-LabDataAdmin-1A2B3C"
 
 
@@ -57,11 +59,14 @@ def make_clients():
             "StackName": STACK, "CreationTime": "2026-10-15", "StackStatus": "CREATE_COMPLETE",
             "Outputs": [{"OutputKey": "LabPolicyArn", "OutputValue": POLICY_ARN},
                         {"OutputKey": "InsecureBucketName", "OutputValue": INSECURE},
-                        {"OutputKey": "ExceptionBucketName", "OutputValue": EXCEPTION}]}]},
+                        {"OutputKey": "ExceptionBucketName", "OutputValue": EXCEPTION},
+                        {"OutputKey": "PiiBucketName", "OutputValue": PII}]}]},
         "list_stack_resources": {"StackResourceSummaries": [
             {"LogicalResourceId": "InsecureBucket", "PhysicalResourceId": INSECURE, "ResourceType": "AWS::S3::Bucket",
              "LastUpdatedTimestamp": "2026-10-15", "ResourceStatus": "CREATE_COMPLETE"},
             {"LogicalResourceId": "ExceptionBucket", "PhysicalResourceId": EXCEPTION, "ResourceType": "AWS::S3::Bucket",
+             "LastUpdatedTimestamp": "2026-10-15", "ResourceStatus": "CREATE_COMPLETE"},
+            {"LogicalResourceId": "PiiBucket", "PhysicalResourceId": PII, "ResourceType": "AWS::S3::Bucket",
              "LastUpdatedTimestamp": "2026-10-15", "ResourceStatus": "CREATE_COMPLETE"},
             {"LogicalResourceId": "LabQueue", "PhysicalResourceId": "https://sqs/dp-lab-orders", "ResourceType": "AWS::SQS::Queue",
              "LastUpdatedTimestamp": "2026-10-15", "ResourceStatus": "CREATE_COMPLETE"}]},
@@ -87,7 +92,8 @@ def make_clients():
         "list_tags_for_certificate": {"Tags": [{"Key": "dp-lab", "Value": "true"}]},
     })
     org = Recorder("organizations", {
-        "list_policies": {"Policies": [{"Id": SCP_ID, "Name": "scp-dp-encryption-guardrail"}]},
+        "list_policies": {"Policies": [{"Id": SCP_ID, "Name": "scp-dp-encryption-guardrail"},
+                                       {"Id": RCP_ID, "Name": "rcp-dp-data-perimeter"}]},
         "list_tags_for_resource": {"Tags": [{"Key": "ManagedBy", "Value": "aws-data-protection-control-plane"}]},
         "list_targets_for_policy": {"Targets": [{"TargetId": "ou-ab12-cdef3456", "Name": "SCP-Lab"}]},
     })
@@ -134,7 +140,7 @@ class LabSetup(unittest.TestCase):
         taggable = {n: r for n, r in doc["Resources"].items()
                     if r["Type"] not in ("AWS::S3::BucketPolicy", "AWS::KMS::Alias", "AWS::IAM::ManagedPolicy")}
         self.assertEqual(sorted(r["Type"] for r in taggable.values()), sorted([
-            "AWS::S3::Bucket", "AWS::S3::Bucket", "AWS::KMS::Key", "AWS::SecretsManager::Secret", "AWS::SQS::Queue",
+            "AWS::S3::Bucket", "AWS::S3::Bucket", "AWS::S3::Bucket", "AWS::KMS::Key", "AWS::SecretsManager::Secret", "AWS::SQS::Queue",
             "AWS::EC2::Volume"]))
         self.assertFalse(doc["Resources"]["LabVolume"]["Properties"]["Encrypted"])
         self.assertEqual(doc["Resources"]["LabVolume"]["DeletionPolicy"], "Delete")
@@ -159,7 +165,7 @@ class LabSetup(unittest.TestCase):
         self.assertEqual((puts[0]["Bucket"], puts[0]["Key"]), (INSECURE, "hello.txt"))
 
         emptied = [kw["Bucket"] for s, n, kw in self.calls(clients) if n == "delete_objects"]
-        self.assertEqual(emptied, [INSECURE, EXCEPTION])
+        self.assertEqual(emptied, [INSECURE, EXCEPTION, PII])
         self.assertLess(names.index(("s3", "delete_objects")), names.index(("cloudformation", "delete_stack")),
                         "os buckets são esvaziados antes do delete da stack")
         scheduled = [kw for s, n, kw in self.calls(clients) if n == "schedule_key_deletion"]
@@ -190,6 +196,27 @@ class LabSetup(unittest.TestCase):
         self.assertEqual([c["StackName"] for c in creates], [STACK])
         self.assertEqual(creates[0]["Capabilities"], ["CAPABILITY_IAM"])
 
+    def test_setup_writes_mock_pii_only_to_the_pii_bucket(self):
+        clients = make_clients()
+        self.run_all(clients, ["--yes"])
+        puts = {kw["Key"]: kw for s, n, kw in self.calls(clients) if n == "put_object" and kw["Bucket"] == PII}
+        self.assertEqual(sorted(puts), ["LEIA-ME.txt", "clientes-teste.csv", "notas-suporte.txt"])
+        body = puts["clientes-teste.csv"]["Body"].decode()
+        self.assertIn("111.444.777-35", body)           # CPF de teste com dígitos verificadores válidos
+        self.assertIn("4111 1111 1111 1111", body)      # cartão público de teste
+        self.assertNotIn("@gmail", body + puts["notas-suporte.txt"]["Body"].decode())
+        self.assertTrue(all("example.com" in line for line in body.splitlines()[1:] if "@" in line))
+        self.assertIn(b"FICTICIOS", puts["LEIA-ME.txt"]["Body"])
+        self.assertEqual([kw["Key"] for s, n, kw in self.calls(clients) if n == "put_object" and kw["Bucket"] == INSECURE], ["hello.txt"])
+
+    def test_cpf_generator_is_valid(self):
+        mod = runpy.run_path(SCRIPT)
+        for base in ("111444777", "222333444", "333222111"):
+            n = mod["cpf"](base).replace(".", "").replace("-", "")
+            for size in (9, 10):
+                total = sum(int(d) * w for d, w in zip(n[:size], range(size + 1, 1, -1)))
+                self.assertEqual(int(n[size]), (total * 10 % 11) % 10)
+
     def test_setup_without_openssl_still_finishes(self):
         clients = make_clients()
         clients["acm"].responses["list_certificates"] = {}
@@ -212,8 +239,9 @@ class LabSetup(unittest.TestCase):
         self.run_all(clients, ["--destroy"])
         calls = self.calls(clients)
         self.assertEqual([kw["CertificateArn"] for s, n, kw in calls if n == "delete_certificate"], [CERT_ARN])
-        self.assertEqual([kw for s, n, kw in calls if n == "detach_policy"], [{"PolicyId": SCP_ID, "TargetId": "ou-ab12-cdef3456"}])
-        self.assertEqual([kw for s, n, kw in calls if n == "delete_policy"], [{"PolicyId": SCP_ID}])
+        self.assertEqual([kw for s, n, kw in calls if n == "detach_policy"],
+                         [{"PolicyId": SCP_ID, "TargetId": "ou-ab12-cdef3456"}, {"PolicyId": RCP_ID, "TargetId": "ou-ab12-cdef3456"}])
+        self.assertEqual([kw for s, n, kw in calls if n == "delete_policy"], [{"PolicyId": SCP_ID}, {"PolicyId": RCP_ID}])
         names = [n for _, n in self.names(clients)]
         self.assertNotIn("disable_ebs_encryption_by_default", names)
         self.assertNotIn("disable_macie", names)
@@ -239,7 +267,8 @@ class LabSetup(unittest.TestCase):
         out = self.run_all(clients, ["--list"])
         self.assertIn("DP.12", out)
         self.assertIn("EBS cifrado por padrão: ligado", out)
-        self.assertIn("anexada a SCP-Lab", out)
+        self.assertIn("SCP scp-dp-encryption-guardrail: anexada a SCP-Lab", out)
+        self.assertIn("RCP rcp-dp-data-perimeter: anexada a SCP-Lab", out)
         self.assertIn("Macie: ENABLED", out)
         reads = ("get_", "list_", "describe_")
         writes = [n for _, n in self.names(clients) if not n.startswith(reads)]

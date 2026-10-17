@@ -33,7 +33,7 @@ include:
 
 # Controles também podem ser declarados aqui mesmo, se preferir:
 # controls:
-#   DP.18:
+#   DP.19:
 #     title: "..."
 #     decision: MANUAL
 #     reason: "..."

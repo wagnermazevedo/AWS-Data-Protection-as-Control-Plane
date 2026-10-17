@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(REPO, "scripts"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from fakes import (ACCOUNT, EXCEPTION, INSECURE, LAB, LAB_CERT, LAB_DB, LAB_KEY, LAB_POLICY, LAB_VOLUME,  # noqa: E402
-                   OU_ID, PROD_BUCKET, PROD_KEY, PROD_QUEUE, PROD_SECRET, QUEUE, SECRET, World)
+                   OU_ID, PII_BUCKET, PROD_BUCKET, PROD_KEY, PROD_QUEUE, PROD_SECRET, QUEUE, SECRET, World)
 from lib.io import load_yaml  # noqa: E402
 import maskstate  # noqa: E402
 
@@ -136,7 +136,7 @@ class FullCycle(unittest.TestCase):
         for control in ("DP.6", "DP.8"):
             self.assertEqual(find(items, control)[0]["decision"]["type"], "MANUAL")
             self.assertIn("runbook", find(items, control)[0]["decision"]["reason"])
-        self.assertEqual(plan["metadata"]["planSummary"]["auto"], 8)
+        self.assertEqual(plan["metadata"]["planSummary"]["auto"], 9)
         self.assertEqual(plan["metadata"]["guardrails"]["targets"], {"mode": "tagged", "tag": {"dp-lab": "true"}})
 
     def test_exception_without_owner_goes_manual(self):
@@ -156,7 +156,7 @@ class FullCycle(unittest.TestCase):
         self.assertEqual(code, 0, results)
         self.assertEqual(world.write_calls, [])
         summary = results["spec"]["summary"]
-        self.assertEqual((summary["executed"], summary["failed"]), (8, 0))
+        self.assertEqual((summary["executed"], summary["failed"]), (9, 0))
         self.assertTrue(all(r["message"].startswith("DRY-RUN") for r in results["spec"]["results"] if r["decision"] == "AUTO"))
         self.assertIn("criaria a chave alias/dp-control-plane", results_for(results, "DP.1")[0]["message"])
 
@@ -320,6 +320,7 @@ class SixPractices(unittest.TestCase):
         world, _, items = self.scan_items()
         self.assertEqual(world.write_calls, [])
         self.assertEqual(one(items, "DP.9")["verified_state"]["reason"], "SCP_MISSING")
+        self.assertEqual(one(items, "DP.18")["verified_state"]["reason"], "RCP_MISSING")
         self.assertEqual(one(items, "DP.10", QUEUE)["verified_state"]["reason"], "NO_QUEUE_POLICY")
         cert = one(items, "DP.11", "dp-lab.example.com")
         self.assertEqual((cert["status"], cert["verified_state"]["reason"]), ("FAIL", "IMPORTED_EXPIRING"))
@@ -334,6 +335,11 @@ class SixPractices(unittest.TestCase):
         for control, name in (("DP.12", "prod"), ("DP.14", "prod-db"), ("DP.11", "prod.example.com"), ("DP.16", "prod-app-policy")):
             self.assertEqual([i for i in find(items, control) if name in str(i["resource"])], [], control)
 
+    def test_mock_pii_bucket_is_compliant_so_only_macie_matters(self):
+        items = self.scan_items()[2]
+        for control in ("DP.1", "DP.2", "DP.17"):
+            self.assertEqual(one(items, control, PII_BUCKET)["status"], "PASS", control)
+
     def test_member_account_gets_not_applicable_for_the_scp(self):
         world = World()
         world.org_management = False
@@ -345,7 +351,7 @@ class SixPractices(unittest.TestCase):
         runner = Runner(world)
         _, plan = runner.plan(runner.scan()[0])
         items = plan["spec"]["items"]
-        for control in ("DP.9", "DP.10", "DP.13"):
+        for control in ("DP.9", "DP.10", "DP.13", "DP.18"):
             self.assertEqual(find(items, control)[0]["decision"]["type"], "AUTO", control)
         self.assertEqual(one(items, "DP.9")["action"]["params"], {"target_name": "SCP-Lab"})
         for control in ("DP.11", "DP.12", "DP.14", "DP.16"):
@@ -358,12 +364,22 @@ class SixPractices(unittest.TestCase):
         runner = Runner(world)
         code, results = runner.remediate(runner.plan(runner.scan()[0])[0], "apply")
         self.assertEqual(code, 0, results)
-        for control in ("DP.9", "DP.10", "DP.13", "DP.17"):
+        for control in ("DP.9", "DP.10", "DP.13", "DP.17", "DP.18"):
             self.assertIn("VERIFIED", results_for(results, control)[0]["message"], control)
 
-        scp_id, scp = next(iter(world.scps.items()))
-        self.assertEqual((scp["name"], scp["targets"]), ("scp-dp-encryption-guardrail", [OU_ID]))
-        self.assertEqual(scp["tags"], MANAGED)
+        by_name = {p["name"]: p for p in world.scps.values()}
+        scp, rcp = by_name["scp-dp-encryption-guardrail"], by_name["rcp-dp-data-perimeter"]
+        self.assertEqual((scp["type"], scp["targets"], scp["tags"]), ("SERVICE_CONTROL_POLICY", [OU_ID], MANAGED))
+        self.assertEqual((rcp["type"], rcp["targets"], rcp["tags"]), ("RESOURCE_CONTROL_POLICY", [OU_ID], MANAGED))
+        self.assertTrue(world.rcp_enabled, "o remediate habilita o tipo RCP na raiz quando falta")
+        # A divisão: a SCP cuida de disco e banco; o TLS e o perímetro estão na RCP.
+        scp_sids = {st["Sid"] for st in json.loads(scp["content"])["Statement"]}
+        rcp_doc = json.loads(rcp["content"])["Statement"]
+        self.assertNotIn("DenyInsecureTransport", scp_sids)
+        self.assertEqual({st["Sid"] for st in rcp_doc}, {"DenyInsecureTransport", "DenyOutsideOrgAccess"})
+        perimeter = next(st for st in rcp_doc if st["Sid"] == "DenyOutsideOrgAccess")
+        self.assertEqual(perimeter["Condition"]["StringNotEqualsIfExists"]["aws:PrincipalOrgID"], "o-abcd123456")
+        self.assertEqual(perimeter["Condition"]["BoolIfExists"]["aws:PrincipalIsAWSService"], "false")
         self.assertTrue(world.ebs_default)
         self.assertEqual(world.ebs_default_key, "alias/aws/ebs", "sem kms_alias no mapa, a chave padrão continua a aws/ebs")
         queue_policy = json.loads(world.queues[QUEUE]["attrs"]["Policy"])["Statement"]
@@ -377,7 +393,7 @@ class SixPractices(unittest.TestCase):
         self.assertIn(LAB_CERT, world.certs)
 
         items = runner.scan()[1]["spec"]["items"]
-        for control in ("DP.9", "DP.10", "DP.13"):
+        for control in ("DP.9", "DP.10", "DP.13", "DP.18"):
             self.assertEqual(find(items, control)[0]["status"], "PASS", control)
         self.assertEqual(one(items, "DP.17", INSECURE)["status"], "PASS")
 
@@ -393,6 +409,19 @@ class SixPractices(unittest.TestCase):
         scp["content"] = json.dumps({"Version": "2012-10-17", "Statement": []})
         outcome = run()
         self.assertEqual([c["api"] for c in outcome["changes"]], ["organizations:UpdatePolicy"])
+
+    def test_rcp_enables_policy_type_and_is_idempotent(self):
+        from remediate import REGISTRY
+        world = World()
+        clients = {"organizations": world.client(None, "organizations")}
+        fn = REGISTRY["org_rcp_data_perimeter"]
+        outcome = fn(clients, {}, {"target_name": "SCP-Lab"}, {}, True)
+        self.assertEqual([c["api"] for c in outcome["changes"]],
+                         ["organizations:EnablePolicyType", "organizations:CreatePolicy", "organizations:AttachPolicy"])
+        self.assertFalse(world.rcp_enabled)
+        self.assertTrue(fn(clients, {}, {"target_name": "SCP-Lab"}, {}, False)["ok"])
+        self.assertIn("NOOP", fn(clients, {}, {"target_name": "SCP-Lab"}, {}, False)["message"])
+        self.assertEqual(len(world.scps), 1)
 
     def test_scp_refuses_unknown_target_and_root_without_flag(self):
         from remediate import REGISTRY
@@ -476,11 +505,11 @@ class MacieCost(unittest.TestCase):
         with open(glob.glob(os.path.join(out, "*", "macie_cost_estimate.json"))[0], encoding="utf-8") as f:
             spec = json.load(f)["spec"]
         # Escopo do mapa: o bucket de produção (sem tag) não entra, o do lab e o de exceção sim.
-        self.assertEqual(spec["buckets"], 2)
+        self.assertEqual(spec["buckets"], 3)
         self.assertEqual(spec["totalGB"], 50.0)
-        self.assertEqual(spec["scenarios"]["monitoring_only"]["perMonth"], 0.22)       # 2 buckets x 0,10 + 200k objetos x 0,01/100k
+        self.assertEqual(spec["scenarios"]["monitoring_only"]["perMonth"], 0.32)       # 3 buckets x 0,10 + 200k objetos x 0,01/100k
         self.assertEqual(spec["scenarios"]["one_targeted_job"]["once"], 50.0)          # 50 GB x US$ 1
-        self.assertEqual(spec["scenarios"]["automated_discovery"]["perMonth"], 4.22)   # 0,22 + (5 GB - 1 GB grátis) x 1
+        self.assertEqual(spec["scenarios"]["automated_discovery"]["perMonth"], 4.32)   # 0,32 + (5 GB - 1 GB grátis) x 1
         self.assertTrue(spec["trial"]["coversOneJob"])
 
     def test_all_flag_includes_production_buckets(self):
@@ -489,7 +518,7 @@ class MacieCost(unittest.TestCase):
         code, runner, out = self.run_estimate(world, "--all")
         with open(glob.glob(os.path.join(out, "*", "macie_cost_estimate.json"))[0], encoding="utf-8") as f:
             spec = json.load(f)["spec"]
-        self.assertEqual((spec["buckets"], spec["totalGB"]), (3, 1000.0))
+        self.assertEqual((spec["buckets"], spec["totalGB"]), (4, 1000.0))
         self.assertFalse(spec["trial"]["coversOneJob"])
 
     def test_pure_estimate_function(self):
@@ -518,7 +547,7 @@ class ControlFiles(unittest.TestCase):
     def test_repo_map_loads_every_control_file(self):
         from lib.rules import load_rules
         doc = load_rules(RULES)
-        self.assertEqual(sorted(doc["controls"]), sorted(f"DP.{n}" for n in range(1, 18)))
+        self.assertEqual(sorted(doc["controls"]), sorted(f"DP.{n}" for n in range(1, 19)))
         self.assertEqual(doc["sources"]["DP.2"], os.path.join("controls", "DP.2.yaml"))
         self.assertEqual(doc["exception"], {"tag_key": "dp-exception", "owner_tag_key": "exception-owner"})
         from remediate import REGISTRY

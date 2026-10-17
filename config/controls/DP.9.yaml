@@ -1,9 +1,9 @@
 id: DP.9
-title: "SCP de criptografia obrigatória anexada à organização"
+title: "SCP de criptografia (EBS e RDS) anexada à organização"
 decision: AUTO
 action: org_scp_encryption_guardrail
 severity: HIGH
-note: "Roda só na conta de gerenciamento. A SCP nega disco EBS e banco RDS sem cifra, desligar a criptografia padrão do EBS e qualquer chamada de S3, SQS ou SNS sem TLS."
+note: "Roda só na conta de gerenciamento. A SCP nega criar disco EBS ou banco RDS sem cifra e desligar a criptografia padrão do EBS. O TLS e o perímetro de dados ficam na RCP do DP.18."
 params:
   target_name: SCP-Lab      # a OU que recebe a SCP. Nunca a raiz, a menos que você coloque allow_root: true
 mitre:

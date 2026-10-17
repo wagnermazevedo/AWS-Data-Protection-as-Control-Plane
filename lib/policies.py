@@ -98,15 +98,18 @@ def queue_tls_statement(queue_arn: str) -> Dict[str, Any]:
     }
 
 
-# ---- DP.9: SCP de criptografia para toda a organização --------------------------
+# ---- DP.9 e DP.18: políticas da organização (SCP e RCP) --------------------------
 
 SCP_NAME = "scp-dp-encryption-guardrail"
 SCP_SIDS = ("DenyUnencryptedEbsVolume", "DenyRunInstancesUnencryptedEbs", "DenyDisableEbsDefaultEncryption",
-            "DenyUnencryptedRds", "DenyInsecureTransport")
+            "DenyUnencryptedRds")
+RCP_NAME = "rcp-dp-data-perimeter"
+RCP_SIDS = ("DenyInsecureTransport", "DenyOutsideOrgAccess")
+RCP_SERVICES = ["s3:*", "sqs:*", "kms:*", "secretsmanager:*"]
 
 
-def scp_document() -> Dict[str, Any]:
-    """Teto de criptografia: nenhum disco ou banco novo sem cifra e nenhuma chamada sem TLS."""
+def scp_document(org_id: str = "") -> Dict[str, Any]:
+    """Teto de criptografia (DP.9): nenhum disco ou banco novo sem cifra. A SCP limita as NOSSAS identidades."""
     return {
         "Version": "2012-10-17",
         "Statement": [
@@ -118,10 +121,33 @@ def scp_document() -> Dict[str, Any]:
              "Resource": "*"},
             {"Sid": "DenyUnencryptedRds", "Effect": "Deny", "Action": ["rds:CreateDBInstance", "rds:CreateDBCluster"],
              "Resource": "*", "Condition": {"Bool": {"rds:StorageEncrypted": "false"}}},
-            {"Sid": "DenyInsecureTransport", "Effect": "Deny", "Action": ["s3:*", "sqs:*", "sns:*"],
-             "Resource": "*", "Condition": {"Bool": {"aws:SecureTransport": "false"}}},
         ],
     }
+
+
+def rcp_document(org_id: str) -> Dict[str, Any]:
+    """Perímetro de dados (DP.18): a RCP limita quem acessa os NOSSOS recursos, inclusive quem é de fora da organização.
+    Serviços da AWS (CloudTrail, Config, CloudFront...) ficam de fora da regra de organização."""
+    return {
+        "Version": "2012-10-17",
+        "Statement": [
+            {"Sid": "DenyInsecureTransport", "Effect": "Deny", "Principal": "*", "Action": RCP_SERVICES, "Resource": "*",
+             "Condition": {"Bool": {"aws:SecureTransport": "false"}}},
+            {"Sid": "DenyOutsideOrgAccess", "Effect": "Deny", "Principal": "*", "Action": RCP_SERVICES, "Resource": "*",
+             "Condition": {"StringNotEqualsIfExists": {"aws:PrincipalOrgID": org_id},
+                           "BoolIfExists": {"aws:PrincipalIsAWSService": "false"}}},
+        ],
+    }
+
+
+ORG_POLICIES = {
+    "scp": {"name": SCP_NAME, "type": "SERVICE_CONTROL_POLICY", "sids": SCP_SIDS, "label": "SCP",
+            "build": scp_document, "needs_org_id": False,
+            "description": "Criptografia obrigatória: EBS e RDS (AWS Data Protection as Control Plane, DP.9)"},
+    "rcp": {"name": RCP_NAME, "type": "RESOURCE_CONTROL_POLICY", "sids": RCP_SIDS, "label": "RCP",
+            "build": rcp_document, "needs_org_id": True,
+            "description": "Perímetro de dados: TLS e só acesso de dentro da organização (AWS Data Protection as Control Plane, DP.18)"},
+}
 
 
 # ---- DP.16: política IAM larga demais para dados ---------------------------------

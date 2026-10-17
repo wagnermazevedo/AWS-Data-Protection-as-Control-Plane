@@ -4,7 +4,7 @@ Cinco exercícios, na ordem. Juntos, eles cobrem as **seis práticas** do episó
 
 | # | Prática | Controles | Exercício |
 |---|---|---|---|
-| 1 | Criptografia obrigatória em todas as contas, com SCP | DP.9 | **1** |
+| 1 | Criptografia obrigatória e perímetro de dados em todas as contas, com SCP e RCP | DP.9, DP.18 | **1** |
 | 2 | Dados em trânsito: TLS e os certificados | DP.2, DP.10, DP.11 | **2** |
 | 3 | Dados em repouso: bucket, fila, disco da VM e disco do banco | DP.1, DP.7, DP.12, DP.13, DP.14 | **3** |
 | 4 | Achar dado pessoal (PII) e saber quanto o Macie custa | DP.8, DP.15 | **4** |
@@ -14,7 +14,7 @@ Cinco exercícios, na ordem. Juntos, eles cobrem as **seis práticas** do episó
 ## Antes de começar
 
 - **Conta e usuário:** a conta de gerenciamento da organização do ep. 3, com o usuário `admin-setup`, no CloudShell em `us-east-1`. É lá que a SCP do exercício 1 é criada. Só o "teste de prova" do exercício 1 roda numa conta-membro.
-- **Sem a organização do ep. 3?** Tudo funciona, menos o DP.9: ele aparece como `NOT_APPLICABLE` numa conta que não é de gerenciamento, ou `ERROR`/`REFUSED` se a OU `SCP-Lab` não existir. Troque o `target_name` em `config/controls/DP.9.yaml` pela OU que você tem.
+- **Sem a organização do ep. 3?** Tudo funciona, menos o DP.9 e o DP.18: eles aparecem como `NOT_APPLICABLE` numa conta que não é de gerenciamento, ou `ERROR`/`REFUSED` se a OU `SCP-Lab` não existir. Troque o `target_name` em `config/controls/DP.9.yaml` pela OU que você tem.
 - **Monte o laboratório uma vez** e use nos cinco exercícios:
 
 ```bash
@@ -40,11 +40,15 @@ python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/02_dataprotection_remedia
 
 ---
 
-## Exercício 1: o teto de criptografia (SCP)
+## Exercício 1: o teto e a cerca (SCP e RCP)
 
 **Prática 1.** Fazer a criptografia valer para todas as contas, sem depender de cada time lembrar.
 
-**Ideia:** a SCP `scp-dp-encryption-guardrail` nega, em qualquer conta da OU: criar disco EBS sem cifra, criar instância com disco sem cifra, desligar a criptografia padrão do EBS, criar banco RDS sem cifra e qualquer chamada de S3, SQS ou SNS sem TLS. Ela não cifra nada sozinha: ela impede o erro.
+**Ideia:** são duas políticas da organização, cada uma fazendo o que só ela consegue.
+- A **SCP** `scp-dp-encryption-guardrail` (DP.9) limita as **nossas identidades**: nega criar disco EBS sem cifra, criar instância com disco sem cifra, desligar a criptografia padrão do EBS e criar banco RDS sem cifra. EBS e RDS ficam na SCP porque criar um disco é uma ação de quem cria, e a RCP só atua em recursos de alguns serviços.
+- A **RCP** `rcp-dp-data-perimeter` (DP.18) limita **quem acessa os nossos recursos** (S3, SQS, KMS e Secrets Manager): nega requisição sem TLS e nega acesso de principal de fora da organização. Isso vale até para quem é de outra conta, coisa que a SCP não alcança. Serviços da AWS ficam fora da regra de organização, para não quebrar CloudTrail, Config e CloudFront.
+
+Nenhuma das duas cifra nada sozinha: elas impedem o erro.
 
 **Passo 1. Veja o que falta (conta de gerenciamento):**
 
@@ -53,7 +57,7 @@ cd ~
 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/00_dataprotection_scan.py --region us-east-1
 ```
 
-Procure a linha `DP.9 FAIL conta · us-east-1 SCP_MISSING`.
+Procure as linhas `DP.9 FAIL … SCP_MISSING` e `DP.18 FAIL … RCP_MISSING`.
 
 **Passo 2. Plan e dry-run:**
 
@@ -63,7 +67,7 @@ python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/01_dataprotection_plan.py
 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/02_dataprotection_remediate.py --region us-east-1 --mode dry-run
 ```
 
-O dry-run diz: `criaria a SCP e anexaria à OU SCP-Lab`. Nada foi criado ainda.
+O dry-run diz o que faria: criar a SCP e anexar à OU `SCP-Lab`; e, para a RCP, habilitar o tipo de política na raiz, criar e anexar. Nada foi criado ainda.
 
 **Passo 3. Apply:**
 
@@ -72,24 +76,31 @@ cd ~
 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/02_dataprotection_remediate.py --region us-east-1 --mode apply
 ```
 
-Esperado: `OK: scp-dp-encryption-guardrail aplicada na OU SCP-Lab … | VERIFIED`.
+Esperado: `OK: SCP scp-dp-encryption-guardrail aplicada na OU SCP-Lab … | VERIFIED` e `OK: RCP rcp-dp-data-perimeter aplicada na OU SCP-Lab … | VERIFIED`.
 
 **Passo 4. Prove que bloqueia (conta-membro da `SCP-Lab`, CloudShell em `us-east-1`):**
 
 ```bash
+BUCKET=$(aws cloudformation describe-stacks --stack-name dp-control-plane-lab --query "Stacks[0].Outputs[?OutputKey=='InsecureBucketName'].OutputValue" --output text)
 aws ec2 create-volume --availability-zone us-east-1a --size 1 --no-encrypted
 aws ec2 disable-ebs-encryption-by-default
-aws s3api list-buckets --endpoint-url http://s3.us-east-1.amazonaws.com
+aws s3api list-objects-v2 --bucket "$BUCKET" --endpoint-url http://s3.us-east-1.amazonaws.com
+aws s3api list-objects-v2 --bucket "$BUCKET"
 ```
 
-Os três devem dar `AccessDenied` com "explicit deny in a service control policy". O terceiro é o TLS: a mesma chamada por `https` funciona.
+Os dois primeiros devem dar `AccessDenied` com "explicit deny in a service control policy" (a SCP). O terceiro é o TLS, e quem nega é a RCP (a mensagem cita a política da organização). O quarto, o mesmo comando por `https`, funciona e lista o `hello.txt`.
 
 > A SCP não vale na conta de gerenciamento. Por isso o teste de prova é na conta-membro. Um banco RDS sem cifra também seria negado, mas não rode o teste de criar banco sem ter visto os três acima negados: se a SCP não estivesse ativa, você criaria um banco de verdade.
 
 **Perguntas:**
-1. Por que o remediate recusa anexar na raiz da organização sem `allow_root: true`?
+1. Por que o remediate recusa anexar na raiz da organização sem `allow_root: true`? E por que a RCP começa na `SCP-Lab`, e não na raiz?
 2. A SCP muda algo nos volumes que já existem? (Não. Ela só barra criações novas.)
 3. Quantas SCPs cabem numa OU? (5, contando a `FullAWSAccess`.)
+4. Por que a regra de "só acesso de dentro da organização" não é uma SCP? (A SCP só vale para as nossas identidades; quem é de fora não passa por ela. A RCP vale no recurso.)
+
+**Console (conta de gerenciamento):** Organizations → Policies → Service control policies e Resource control policies. Em cada uma, a aba **Targets** mostra a OU `SCP-Lab` e a aba **Policy** mostra os statements.
+
+> A regra de organização da RCP só pode ser provada ao vivo com um principal de outra organização. Sem uma conta externa, mostre a política anexada (Policy e Targets) e use o simulador de políticas do IAM.
 
 ---
 
@@ -219,7 +230,7 @@ python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/03_macie_cost_estimate.py
 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/03_macie_cost_estimate.py --region us-east-1 --all
 ```
 
-O primeiro olha só os buckets do laboratório. O segundo olha **todos** os buckets da região, e é o número que importa para decidir. O script lê o tamanho e a quantidade de objetos de cada bucket no CloudWatch (de graça) e mostra três cenários:
+O primeiro olha só os buckets do laboratório (o `dp-lab-pii-…` entra na conta). O segundo olha **todos** os buckets da região, e é o número que importa para decidir. O script lê o tamanho e a quantidade de objetos de cada bucket no CloudWatch (de graça) e mostra três cenários:
 
 | Cenário | O que paga | Acha PII? |
 |---|---|---|
@@ -231,17 +242,16 @@ Os preços ficam em `config/macie_pricing.yaml`, com a data em que foram conferi
 
 **Como reduzir a conta:** escolha só os buckets que podem ter dado pessoal, deixe de fora buckets de logs e de artefatos de build, e use a descoberta automática (amostra) antes de um job em tudo.
 
-**Passo 2 (opcional, centavos). Ligue o Macie e ache PII de mentira no bucket do laboratório:**
+**Passo 2 (obrigatório, centavos). Ligue o Macie e ache PII de mentira:** este é o centro do exercício, não pule. o laboratório já criou o bucket `dp-lab-pii-…`, com arquivos 100% fictícios que parecem dado pessoal: `clientes-teste.csv` (nome, CPF válido gerado por algoritmo, cartão de teste público, e-mail `@example.com` e telefone), `notas-suporte.txt` (tickets com nome, CPF e e-mail) e um `LEIA-ME.txt` avisando que tudo é fictício. Nada ali é de uma pessoa real. O bucket está em conformidade de propósito (SSE-KMS, TLS e acesso público bloqueado): ele só serve para o Macie achar.
 
 ```bash
 cd ~
-BUCKET=$(aws cloudformation describe-stacks --stack-name dp-control-plane-lab --query "Stacks[0].Outputs[?OutputKey=='InsecureBucketName'].OutputValue" --output text)
-printf 'nome,cartao,email\nMaria Teste,4111 1111 1111 1111,maria@example.com\nJoao Teste,5555 5555 5555 4444,joao@example.com\n' > /tmp/clientes-teste.csv
-aws s3 cp /tmp/clientes-teste.csv "s3://$BUCKET/clientes-teste.csv"
+BUCKET=$(aws cloudformation describe-stacks --stack-name dp-control-plane-lab --query "Stacks[0].Outputs[?OutputKey=='PiiBucketName'].OutputValue" --output text)
+aws s3 ls "s3://$BUCKET/"
 aws macie2 enable-macie
 ```
 
-Os dois números de cartão são números de teste públicos, não são de ninguém. Depois crie um job de uma vez só no bucket:
+Depois crie um job de uma vez só no bucket:
 
 ```bash
 cd ~
@@ -250,13 +260,12 @@ aws macie2 create-classification-job --job-type ONE_TIME --name dp-lab-pii \
   --s3-job-definition "{\"bucketDefinitions\":[{\"accountId\":\"$ACCOUNT\",\"buckets\":[\"$BUCKET\"]}]}"
 ```
 
-O job leva alguns minutos. Quando terminar, rode o scan: o DP.8 passa e o DP.15 aparece como `FAIL SENSITIVE_DATA_FOUND`, com a quantidade de achados por tipo. O scan lê só os **metadados** dos achados, nunca os dados.
+O job leva alguns minutos (acompanhe em **Macie → Jobs**). Quando terminar, rode o scan: o DP.8 passa e o DP.15 aparece como `FAIL SENSITIVE_DATA_FOUND`, com a quantidade de achados por tipo. O scan lê só os **metadados** dos achados, nunca os dados.
 
-**Passo 3. Desligue o Macie quando terminar:**
+**Passo 3. Veja os achados e desligue o Macie quando terminar:** no console, **Macie → Findings** mostra os tipos de dado sensível achados em cada arquivo (CPF, cartão, e-mail, telefone). Depois:
 
 ```bash
 aws macie2 disable-macie
-rm -f /tmp/clientes-teste.csv
 ```
 
 (O `99 --destroy` nunca mexe no Macie, de propósito.)
@@ -326,7 +335,7 @@ cd ~
 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/99_dataprotection_lab_setup.py --region us-east-1 --destroy
 ```
 
-O `--destroy` apaga as stacks (inclusive a do banco, se existir), o certificado do laboratório, a SCP `scp-dp-encryption-guardrail` (só se tiver a tag `ManagedBy`), agenda a exclusão da chave `alias/dp-control-plane` e **nunca** mexe no Macie nem na criptografia padrão do EBS. A criptografia padrão ligada pode ficar: é uma boa proteção para a conta.
+O `--destroy` apaga as stacks (inclusive a do banco, se existir), o certificado do laboratório, a SCP `scp-dp-encryption-guardrail` e a RCP `rcp-dp-data-perimeter` (só se tiverem a tag `ManagedBy`), agenda a exclusão da chave `alias/dp-control-plane` e **nunca** mexe no Macie nem na criptografia padrão do EBS. A criptografia padrão ligada pode ficar: é uma boa proteção para a conta.
 
 O que você criou à mão e o `--destroy` não conhece: os volumes e snapshots do exercício 3, o banco `dp-lab-db-enc`, o job e o Macie do exercício 4, e a versão nova da policy IAM (apagada junto com a policy, na stack).
 

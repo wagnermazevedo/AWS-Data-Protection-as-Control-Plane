@@ -12,6 +12,7 @@ Ação nova? Crie o arquivo aqui e registre o nome usado no `action:` do control
 from remediate.ec2_enable_ebs_default_encryption import run as ec2_enable_ebs_default_encryption
 from remediate.kms_enable_rotation import run as kms_enable_rotation
 from remediate.macie_enable import run as macie_enable
+from remediate.org_rcp_data_perimeter import run as org_rcp_data_perimeter
 from remediate.org_scp_encryption_guardrail import run as org_scp_encryption_guardrail
 from remediate.s3_bucket_block_public_access import run as s3_bucket_block_public_access
 from remediate.s3_bucket_deny_insecure_transport import run as s3_bucket_deny_insecure_transport
@@ -29,4 +30,5 @@ REGISTRY = {
     "sqs_deny_insecure_transport": sqs_deny_insecure_transport,              # DP.10
     "ec2_enable_ebs_default_encryption": ec2_enable_ebs_default_encryption,  # DP.13
     "s3_bucket_block_public_access": s3_bucket_block_public_access,          # DP.17
+    "org_rcp_data_perimeter": org_rcp_data_perimeter,                        # DP.18
 }

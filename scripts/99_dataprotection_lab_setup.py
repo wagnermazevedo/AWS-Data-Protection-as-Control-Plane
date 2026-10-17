@@ -4,6 +4,7 @@
 Sobe o lab_insecure/dataprotection-lab.yaml, com tudo marcado com a tag dp-lab=true:
   - bucket dp-lab-insecure-*: SSE-S3, sem regra de TLS e sem Block Public Access (DP.1, DP.2, DP.17), com um hello.txt para a demo do curl;
   - bucket dp-lab-exception-*: o mesmo problema, com dp-exception e exception-owner (vira EXCEPTION);
+  - bucket dp-lab-pii-*: em conformidade, com arquivos FICTÍCIOS que parecem dado pessoal, para o Macie achar (DP.8 e DP.15);
   - chave KMS alias/dp-lab-no-rotation sem rotação (DP.3);
   - secret dp-lab/demo-app/db-password com valor de mentira e sem rotação (DP.6);
   - fila dp-lab-orders sem criptografia e sem TLS obrigatório (DP.7, DP.10);
@@ -11,7 +12,7 @@ Sobe o lab_insecure/dataprotection-lab.yaml, com tudo marcado com a tag dp-lab=t
   - policy IAM de acesso amplo a dados (DP.16);
   - certificado dp-lab.example.com autoassinado, importado no ACM com 10 dias de validade (DP.11), gerado com o openssl;
   - com --with-rds: banco RDS dp-lab-db sem criptografia de storage (DP.14). Custa ~US$ 0,02/hora e leva ~10 min.
-O DP.9 (SCP) e o DP.13 (EBS padrão) não precisam de recurso do lab: são da organização e da região.
+O DP.9 (SCP), o DP.18 (RCP) e o DP.13 (EBS padrão) não precisam de recurso do lab: são da organização e da região.
 
   python3 scripts/99_dataprotection_lab_setup.py --region us-east-1                     # cria
   python3 scripts/99_dataprotection_lab_setup.py --region us-east-1 --with-rds          # cria, com o banco
@@ -19,9 +20,9 @@ O DP.9 (SCP) e o DP.13 (EBS padrão) não precisam de recurso do lab: são da or
   python3 scripts/99_dataprotection_lab_setup.py --region us-east-1 --destroy           # desfaz tudo
 
 O --destroy esvazia e apaga os buckets, apaga as stacks (a chave do lab fica 7 dias em PendingDeletion),
-apaga os certificados dp-lab, agenda a exclusão (7 dias) da chave alias/dp-control-plane e remove a SCP
-scp-dp-encryption-guardrail, os dois só se tiverem a tag ManagedBy=aws-data-protection-control-plane (e a
-chave, só se nada fora do laboratório depender dela). O Macie e a criptografia padrão do EBS nunca são tocados.
+apaga os certificados dp-lab, remove a SCP scp-dp-encryption-guardrail e a RCP rcp-dp-data-perimeter (só se tiverem a tag
+ManagedBy=aws-data-protection-control-plane) e agenda a exclusão (7 dias) da chave alias/dp-control-plane (só se tiver a tag e
+nada fora do laboratório depender dela). O Macie e a criptografia padrão do EBS nunca são tocados.
 """
 
 import argparse
@@ -35,6 +36,7 @@ from botocore.exceptions import ClientError
 from lib import mask
 from lib.aws import client, session
 from lib.io import repo_path
+from lib.policies import ORG_POLICIES
 from lib.scope import LAB_PREFIXES
 from scanner.checks import MANAGED_TAG_KEY, MANAGED_TAG_VALUE, macie_status
 from scanner.inventory import CERT_FILTERS, key_tags
@@ -43,7 +45,6 @@ TEMPLATE = repo_path("lab_insecure", "dataprotection-lab.yaml")
 RDS_TEMPLATE = repo_path("lab_insecure", "dataprotection-lab-rds.yaml")
 LAB_CERT_DOMAIN = "dp-lab.example.com"
 LAB_TAGS = [{"Key": "dp-lab", "Value": "true"}, {"Key": "Environment", "Value": "lab"}]
-SCP_NAME = "scp-dp-encryption-guardrail"
 MODULE_ALIAS = "alias/dp-control-plane"
 PENDING_DAYS = 7
 
@@ -64,6 +65,33 @@ def describe_stack(cfn, stack):
 def stack_outputs(cfn, stack):
     found = describe_stack(cfn, stack) or {}
     return {o["OutputKey"]: o["OutputValue"] for o in found.get("Outputs", []) or []}
+
+
+def cpf(base: str) -> str:
+    """CPF de 11 dígitos com dígitos verificadores válidos, a partir de 9 dígitos inventados."""
+    digits = [int(c) for c in base]
+    for _ in range(2):
+        total = sum(d * w for d, w in zip(digits, range(len(digits) + 1, 1, -1)))
+        digits.append((total * 10 % 11) % 10)
+    n = "".join(map(str, digits))
+    return f"{n[:3]}.{n[3:6]}.{n[6:9]}-{n[9:]}"
+
+
+def mock_pii_files():
+    """Arquivos 100% FICTÍCIOS que PARECEM dado pessoal (nomes inventados, e-mails example.com, CPFs gerados
+    pelo algoritmo e números de cartão públicos de teste). Servem só para o Macie ter o que achar."""
+    people = [("Maria Souza Teste", "111444777", "4111 1111 1111 1111", "maria.teste@example.com", "(11) 91234-5678"),
+              ("Joao Lima Teste", "222333444", "5555 5555 5555 4444", "joao.teste@example.com", "(21) 98765-4321"),
+              ("Ana Prado Teste", "333222111", "3782 822463 10005", "ana.teste@example.com", "(31) 99876-1234")]
+    csv = "nome,cpf,cartao,email,telefone\n" + "".join(
+        f"{n},{cpf(c)},{card},{mail},{tel}\n" for n, c, card, mail, tel in people)
+    notes = "".join(f"Ticket {i}: cliente {n} (CPF {cpf(c)}) pediu 2a via. Contato: {mail}\n"
+                    for i, (n, c, _, mail, _) in enumerate(people, start=1))
+    return {
+        "clientes-teste.csv": csv.encode("utf-8"),
+        "notas-suporte.txt": notes.encode("utf-8"),
+        "LEIA-ME.txt": b"Todos os dados deste bucket sao FICTICIOS, gerados pelo laboratorio dp-lab para testar o Amazon Macie.\n",
+    }
 
 
 def create_stack(c, stack, template, label):
@@ -128,6 +156,11 @@ def setup(c, stack, with_rds=False):
         c["s3"].put_object(Bucket=outputs["InsecureBucketName"], Key="hello.txt",
                            Body=b"Este objeto viajou com TLS.\n", ContentType="text/plain")
         print(f"[OK] hello.txt gravado em {outputs['InsecureBucketName']}")
+
+    if outputs.get("PiiBucketName"):
+        for name, body in mock_pii_files().items():
+            c["s3"].put_object(Bucket=outputs["PiiBucketName"], Key=name, Body=body, ContentType="text/plain")
+        print(f"[OK] Dados fictícios de PII gravados em {outputs['PiiBucketName']} (para o Macie achar)")
 
     import_lab_cert(c)
     cost = "~US$ 1/mês pela chave KMS, ~US$ 0,40/mês pelo secret e ~US$ 0,08/mês pelo disco, proporcionais ao uso"
@@ -236,27 +269,27 @@ def retire_lab_certs(c):
         print(f"[OK] Certificado {LAB_CERT_DOMAIN} não existe: nada a fazer")
 
 
-def retire_scp(c):
-    """Remove a SCP do DP.9, só se foi este módulo que criou (tag ManagedBy). Só a conta de gerenciamento enxerga."""
-    org = c["organizations"]
+def retire_org_policy(c, spec):
+    """Remove a SCP/RCP do módulo, só se foi este módulo que criou (tag ManagedBy). Só a conta de gerenciamento enxerga."""
+    org, label, name = c["organizations"], spec["label"], spec["name"]
     try:
-        found = next((p for page in org.get_paginator("list_policies").paginate(Filter="SERVICE_CONTROL_POLICY")
-                      for p in page.get("Policies", []) if p["Name"] == SCP_NAME), None)
+        found = next((p for page in org.get_paginator("list_policies").paginate(Filter=spec["type"])
+                      for p in page.get("Policies", []) if p["Name"] == name), None)
         if not found:
-            print(f"[OK] SCP {SCP_NAME} não existe: nada a fazer")
+            print(f"[OK] {label} {name} não existe: nada a fazer")
             return
         tags = {t["Key"]: t["Value"] for t in org.list_tags_for_resource(ResourceId=found["Id"]).get("Tags", [])}
         if tags.get(MANAGED_TAG_KEY) != MANAGED_TAG_VALUE:
-            print(f"[WARN] SCP {SCP_NAME} mantida: não tem a tag {MANAGED_TAG_KEY}={MANAGED_TAG_VALUE}")
+            print(f"[WARN] {label} {name} mantida: não tem a tag {MANAGED_TAG_KEY}={MANAGED_TAG_VALUE}")
             return
         for page in org.get_paginator("list_targets_for_policy").paginate(PolicyId=found["Id"]):
             for target in page.get("Targets", []):
                 org.detach_policy(PolicyId=found["Id"], TargetId=target["TargetId"])
-                print(f"[OK] SCP {SCP_NAME} desanexada de {target['Name']}")
+                print(f"[OK] {label} {name} desanexada de {target['Name']}")
         org.delete_policy(PolicyId=found["Id"])
-        print(f"[OK] SCP {SCP_NAME} apagada")
+        print(f"[OK] {label} {name} apagada")
     except ClientError as err:
-        print(f"[INFO] SCP {SCP_NAME}: sem acesso à organização ({_code(err)}); se foi criada, apague na conta de gerenciamento")
+        print(f"[INFO] {label} {name}: sem acesso à organização ({_code(err)}); se foi criada, apague na conta de gerenciamento")
 
 
 def destroy(c, stack, region):
@@ -272,7 +305,8 @@ def destroy(c, stack, region):
     print(f"     (a chave do lab fica {PENDING_DAYS} dias em PendingDeletion)")
     retire_lab_certs(c)
     retire_module_key(c, region)
-    retire_scp(c)
+    for spec in ORG_POLICIES.values():
+        retire_org_policy(c, spec)
     print("O Macie e a criptografia padrão do EBS não foram tocados. Se você os ligou, desligue quando quiser "
           "(o EBS padrão ligado é seguro e pode ficar).")
 
@@ -282,6 +316,7 @@ def destroy(c, stack, region):
 WHAT = (
     ("DP.1 / DP.2 / DP.17", "bucket dp-lab-insecure-*", "SSE-S3, sem regra de TLS e sem Block Public Access", "AUTO"),
     ("DP.1 / DP.2", "bucket dp-lab-exception-*", "mesmos problemas, mas com dp-exception e dono", "EXCEPTION"),
+    ("DP.8 / DP.15", "bucket dp-lab-pii-*", "dados fictícios que parecem PII (em conformidade; o Macie é quem acha)", "MANUAL"),
     ("DP.3", "chave alias/dp-lab-no-rotation", "chave do cliente sem rotação", "AUTO"),
     ("DP.6", "secret dp-lab/demo-app/db-password", "valor de mentira, sem rotação", "MANUAL"),
     ("DP.7 / DP.10", "fila dp-lab-orders", "sem criptografia e sem TLS obrigatório", "AUTO"),
@@ -289,7 +324,8 @@ WHAT = (
     ("DP.12", "disco EBS dp-lab-data-disk", "1 GB sem cifra", "MANUAL"),
     ("DP.14", "banco RDS dp-lab-db (--with-rds)", "storage sem cifra", "MANUAL"),
     ("DP.16", "policy IAM LabDataAdmin", "s3:*, kms:* e secretsmanager:* em Resource \"*\"", "MANUAL"),
-    ("DP.9", f"SCP {SCP_NAME}", "criada pelo remediate e anexada à OU do mapa (conta de gerenciamento)", "AUTO"),
+    ("DP.9", f"SCP {ORG_POLICIES['scp']['name']}", "EBS e RDS sem cifra; criada pelo remediate e anexada à OU do mapa (conta de gerenciamento)", "AUTO"),
+    ("DP.18", f"RCP {ORG_POLICIES['rcp']['name']}", "TLS e só acesso de dentro da organização; criada pelo remediate (conta de gerenciamento)", "AUTO"),
     ("DP.13", "EBS cifrado por padrão", "ligado pelo remediate na região", "AUTO"),
     ("DP.8 / DP.15", "Amazon Macie", "nunca é ligado pelo lab: decisão de custo", "MANUAL"),
 )
@@ -323,7 +359,8 @@ def lab_list(c, stack, region, account_id):
     print(f"  certificado {LAB_CERT_DOMAIN}: " + str(_safe("acm", lambda: "existe" if lab_certs(c["acm"]) else "não existe")))
     print("  chave alias/dp-control-plane: " + str(_safe("kms", lambda: _module_key_state(c))))
     print("  EBS cifrado por padrão: " + str(_safe("ec2", lambda: "ligado" if c["ec2"].get_ebs_encryption_by_default()["EbsEncryptionByDefault"] else "desligado")))
-    print(f"  SCP {SCP_NAME}: " + str(_safe("organizations", lambda: _scp_state(c))))
+    for spec in ORG_POLICIES.values():
+        print(f"  {spec['label']} {spec['name']}: " + str(_safe("organizations", lambda spec=spec: _org_policy_state(c, spec))))
     print("  Macie: " + str(_safe("macie2", lambda: macie_status(c["macie2"]))))
     print("\nPróximo passo: 00 (scan) -> 01 (plan) -> 02 (remediate). Para desfazer: --destroy.")
 
@@ -338,11 +375,11 @@ def _module_key_state(c):
     return meta["KeyState"]
 
 
-def _scp_state(c):
+def _org_policy_state(c, spec):
     org = c["organizations"]
-    for page in org.get_paginator("list_policies").paginate(Filter="SERVICE_CONTROL_POLICY"):
+    for page in org.get_paginator("list_policies").paginate(Filter=spec["type"]):
         for p in page.get("Policies", []):
-            if p["Name"] == SCP_NAME:
+            if p["Name"] == spec["name"]:
                 names = [t["Name"] for pg in org.get_paginator("list_targets_for_policy").paginate(PolicyId=p["Id"])
                          for t in pg.get("Targets", [])]
                 return "anexada a " + ", ".join(names) if names else "existe, sem anexo"

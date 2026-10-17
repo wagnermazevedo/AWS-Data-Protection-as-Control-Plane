@@ -1,4 +1,4 @@
-"""Avaliação dos controles de proteção de dados (DP.1 a DP.17).
+"""Avaliação dos controles de proteção de dados (DP.1 a DP.18).
 
 Cada verificador recebe (clients, resource, ctx) e devolve (status, verified_state).
 Os mesmos verificadores são usados pelo scan e pelo remediate, que confere o
@@ -186,16 +186,9 @@ def check_macie(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
     return (PASS if status == "ENABLED" else FAIL), state
 
 
-# ---- DP.9: SCP de criptografia na organização ----------------------------------------
+# ---- DP.9 e DP.18: SCP e RCP da organização -------------------------------------------
 
 NO_ORG = ("AccessDeniedException", "AWSOrganizationsNotInUseException")
-
-
-def find_scp(org, name: str = policies.SCP_NAME):
-    for p in _paginate_all(org, "list_policies", "Policies", Filter="SERVICE_CONTROL_POLICY"):
-        if p["Name"] == name:
-            return p
-    return None
 
 
 def _paginate_all(c, operation: str, key: str, **kwargs) -> List[Any]:
@@ -205,31 +198,53 @@ def _paginate_all(c, operation: str, key: str, **kwargs) -> List[Any]:
     return items
 
 
-def check_org_scp(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
-    """DP.9: a SCP de criptografia existe, está completa e está anexada a pelo menos um alvo."""
+def find_org_policy(org, spec: Dict[str, Any]):
+    for p in _paginate_all(org, "list_policies", "Policies", Filter=spec["type"]):
+        if p["Name"] == spec["name"]:
+            return p
+    return None
+
+
+def org_id_of(org) -> str:
+    return org.describe_organization()["Organization"]["Id"]
+
+
+def check_org_policy(clients, spec: Dict[str, Any]) -> Result:
+    """A política da organização existe, está completa e está anexada a pelo menos um alvo."""
     org = clients["organizations"]
+    label = spec["label"]
     try:
-        found = find_scp(org)
+        found = find_org_policy(org, spec)
         if not found:
-            return FAIL, {"reason": "SCP_MISSING", "scpName": policies.SCP_NAME}
+            return FAIL, {"reason": f"{label}_MISSING", "policyName": spec["name"]}
         content = policies.parse(org.describe_policy(PolicyId=found["Id"])["Policy"]["Content"])
         sids = {s.get("Sid") for s in policies.statements(content)}
         targets = [t["Name"] for t in _paginate_all(org, "list_targets_for_policy", "Targets", PolicyId=found["Id"])]
     except ClientError as err:
         if _code(err) in NO_ORG:
-            # Só a conta de gerenciamento enxerga as SCPs. Numa conta-membro isto não se aplica.
+            # Só a conta de gerenciamento enxerga estas políticas. Numa conta-membro isto não se aplica.
             return NOT_APPLICABLE, {"reason": "NOT_ORG_MANAGEMENT_ACCOUNT"}
         raise
-    state: Dict[str, Any] = {"scpName": policies.SCP_NAME, "attachedTo": targets}
-    missing = [sid for sid in policies.SCP_SIDS if sid not in sids]
+    state: Dict[str, Any] = {"policyName": spec["name"], "attachedTo": targets}
+    missing = [sid for sid in spec["sids"] if sid not in sids]
     if missing:
-        state.update(reason="SCP_OUTDATED", missingStatements=missing)
+        state.update(reason=f"{label}_OUTDATED", missingStatements=missing)
         return FAIL, state
     if not targets:
-        state["reason"] = "SCP_NOT_ATTACHED"
+        state["reason"] = f"{label}_NOT_ATTACHED"
         return FAIL, state
     state["reason"] = "OK"
     return PASS, state
+
+
+def check_org_scp(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """DP.9: SCP de criptografia (EBS e RDS) anexada."""
+    return check_org_policy(clients, policies.ORG_POLICIES["scp"])
+
+
+def check_org_rcp(clients, res: Dict[str, Any], ctx: Dict[str, Any]) -> Result:
+    """DP.18: RCP de perímetro de dados (TLS e só acesso de dentro da organização) anexada."""
+    return check_org_policy(clients, policies.ORG_POLICIES["rcp"])
 
 
 # ---- SQS: TLS (DP.10) ---------------------------------------------------------------
@@ -380,6 +395,7 @@ CHECKS = {
     "DP.15": ("account", check_macie_findings),
     "DP.16": ("iampolicy", check_iam_broad_data),
     "DP.17": ("bucket", check_bucket_public_access),
+    "DP.18": ("account", check_org_rcp),
 }
 
 
@@ -393,7 +409,7 @@ EXPECTED = {
     "DP.6": "rotação automática ligada",
     "DP.7": "fila com SSE-SQS ou SSE-KMS",
     "DP.8": "Macie ENABLED na região",
-    "DP.9": "SCP scp-dp-encryption-guardrail anexada à OU alvo",
+    "DP.9": "SCP scp-dp-encryption-guardrail (EBS e RDS) anexada à OU alvo",
     "DP.10": "statement DenyInsecureTransport na policy da fila",
     "DP.11": "certificado emitido, chave forte, mais de 30 dias para vencer",
     "DP.12": "volume EBS cifrado (exige recriar o volume)",
@@ -402,6 +418,7 @@ EXPECTED = {
     "DP.15": "nenhum achado de dado sensível aberto",
     "DP.16": "policy sem serviço de dados inteiro nem leitura sensível em Resource \"*\"",
     "DP.17": "S3 Block Public Access com as quatro opções ligadas",
+    "DP.18": "RCP rcp-dp-data-perimeter (TLS e só acesso de dentro da organização) anexada à OU alvo",
 }
 
 

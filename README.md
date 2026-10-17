@@ -17,7 +17,7 @@ No episódio anterior, as SCPs viraram o teto da organização: o que ninguém p
 
 E começo com um mito. Desde 2023, todo objeto novo no S3 nasce cifrado. Então está resolvido? Não. Cifrado com qual chave? Quem controla essa chave? E quem consegue provar tudo isso amanhã de manhã, quando o auditor chegar?
 
-Este repositório responde essas perguntas com o mesmo contrato de sempre, scan, plan e remediate, para S3, KMS, Secrets Manager, SQS, EBS, RDS, ACM, IAM, Organizations (SCP) e Macie.
+Este repositório responde essas perguntas com o mesmo contrato de sempre, scan, plan e remediate, para S3, KMS, Secrets Manager, SQS, EBS, RDS, ACM, IAM, Organizations (SCP e RCP) e Macie.
 
 > Este repositório faz parte da série **AWS Security Control Plane** e nasce do template [AWS Security Control Plane Scripts](https://github.com/wagnermazevedo/AWS-Security-Control-Plane-Scripts): mesmo contrato, mesmas saídas, mesmo `test-control-plane.sh`.
 >
@@ -35,7 +35,7 @@ Este repositório responde essas perguntas com o mesmo contrato de sempre, scan,
 
 | # | Prática | Controles | Onde praticar |
 |---|---|---|---|
-| 1 | **Criptografia obrigatória em todas as contas**, com SCP | DP.9 | [Exercício 1](docs/exercicios.md) |
+| 1 | **Criptografia obrigatória e perímetro de dados em todas as contas**, com SCP e RCP | DP.9, DP.18 | [Exercício 1](docs/exercicios.md) |
 | 2 | **Dados em trânsito**: TLS obrigatório e saúde dos certificados | DP.2, DP.10, DP.11 | Exercício 2 |
 | 3 | **Dados em repouso**: bucket S3, fila, disco da VM (EBS) e disco do banco (RDS) | DP.1, DP.7, DP.12, DP.13, DP.14 | Exercício 3 |
 | 4 | **Descobrir dado pessoal (PII)** e saber o custo do Macie antes de ligar | DP.8, DP.15 e o script 03 | Exercício 4 |
@@ -72,7 +72,7 @@ Por isso a **key policy** importa tanto: ela diz quem pode pedir para o KMS abri
 | **DP.5** | Quem controla a chave? | Key policy com `Principal "*"` sem condição | Avisa, com runbook (MANUAL) |
 | **DP.6** | Consigo provar? | Secret do Secrets Manager com rotação automática | Avisa, com runbook (MANUAL) |
 | **DP.8** | Consigo provar? | Amazon Macie habilitado na região | Avisa (MANUAL, por causa do custo); vira AUTO trocando uma linha |
-| **DP.9** | Prática 1 | SCP `scp-dp-encryption-guardrail` anexada: nega EBS e RDS sem cifra, desligar o EBS padrão e chamadas sem TLS | Corrige sozinho (AUTO): cria e anexa a uma OU (`SCP-Lab`). Só na conta de gerenciamento |
+| **DP.9** | Prática 1 | SCP `scp-dp-encryption-guardrail` anexada: nega criar disco EBS ou banco RDS sem cifra e desligar o EBS padrão | Corrige sozinho (AUTO): cria e anexa a uma OU (`SCP-Lab`). Só na conta de gerenciamento |
 | **DP.10** | Prática 2 | Queue policy nega requisições sem TLS | Corrige sozinho (AUTO): junta o `DenyInsecureTransport` |
 | **DP.11** | Práticas 2 e 6 | Certificado ACM emitido, chave forte, mais de 30 dias para vencer | Avisa, com runbook (MANUAL) |
 | **DP.12** | Prática 3 | Disco EBS cifrado | Avisa, com runbook (MANUAL): volume existente não se cifra no lugar |
@@ -80,6 +80,7 @@ Por isso a **key policy** importa tanto: ela diz quem pode pedir para o KMS abri
 | **DP.14** | Prática 3 | Banco RDS com storage cifrado | Avisa, com runbook (MANUAL): restaurar de snapshot cifrado |
 | **DP.15** | Prática 4 | Sem achados de dado sensível abertos no Macie | Avisa (MANUAL): quem decide é o dono do dado |
 | **DP.16** | Prática 5 | Policy IAM sem serviço de dados inteiro nem leitura sensível em `Resource "*"` | Avisa, com runbook (MANUAL) |
+| **DP.18** | Práticas 1 e 2 | RCP `rcp-dp-data-perimeter` anexada: nega requisição sem TLS e acesso de fora da organização a S3, SQS, KMS e Secrets Manager | Corrige sozinho (AUTO): habilita o tipo RCP, cria e anexa à mesma OU. Só na conta de gerenciamento |
 | **DP.17** | Prática 5 | S3 Block Public Access com as quatro opções ligadas | Corrige sozinho (AUTO); site público de propósito entra como exceção |
 
 Os manuais são manuais de propósito. Cancelar a exclusão de uma chave é decisão de quem a agendou. Reescrever uma key policy por script pode trancar a chave para sempre. Ligar a rotação de um segredo sem uma função que saiba trocar a senha no banco quebra a aplicação. E o Macie cobra por bucket e por volume analisado: ligar é decisão de orçamento, não de script.
@@ -138,9 +139,10 @@ python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/99_dataprotection_lab_set
 | Disco EBS `dp-lab-data-disk` | 1 GB sem cifra | DP.12 |
 | Policy IAM `…LabDataAdmin…` | `s3:*`, `kms:*` e `secretsmanager:*` em `Resource "*"` (o script 99 coloca a tag, o CloudFormation não etiqueta policy) | DP.16 |
 | Certificado `dp-lab.example.com` | Autoassinado, importado no ACM com o `openssl`, vence em 10 dias | DP.11 |
+| Bucket `dp-lab-pii-…` | Em conformidade (SSE-KMS, TLS, acesso público bloqueado), com arquivos **fictícios** que parecem dado pessoal (CPF válido gerado por algoritmo, cartão de teste público, e-mails `@example.com`) para o Macie achar | DP.8 e DP.15 |
 | Banco `dp-lab-db` (só com `--with-rds`) | Storage sem cifra | DP.14 |
 
-O DP.9 (SCP) e o DP.13 (EBS padrão) não precisam de recurso: um é da organização e o outro, da região.
+O DP.9 (SCP), o DP.18 (RCP) e o DP.13 (EBS padrão) não precisam de recurso: são da organização e da região.
 
 Ele também grava um `hello.txt` no bucket inseguro, para a demonstração do TLS. O DP.4 e o DP.5 ficam de fora do laboratório: uma chave agendada para exclusão não se cria pelo CloudFormation, e abrir uma key policy para o mundo não é algo que a gente faça nem de brincadeira. Os testes cobrem os dois com recursos simulados (e veja a dica do passo 6).
 
@@ -155,10 +157,10 @@ python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/02_dataprotection_remedia
 ```
 
 O que você deve ver:
-- **Scan:** DP.1, DP.2 e DP.17 com FAIL no bucket inseguro, DP.3 na chave, DP.6 no secret, DP.7 e DP.10 na fila, DP.8 dizendo que o Macie não está habilitado (e o DP.15 como `NOT_APPLICABLE`), DP.9 sem a SCP, DP.11 no certificado, DP.12 no disco, DP.13 com o EBS padrão desligado e DP.16 na policy larga. O bucket de exceção também falha, mas com o dono anotado. E a linha de escopo diz quantos recursos sem a tag ficaram de fora.
-- **Plan:** 8 AUTO (DP.1, DP.2, DP.3, DP.7, DP.9, DP.10, DP.13 e DP.17), 2 EXCEPTION (o bucket de exceção) e 5 MANUAL (DP.6, DP.8, DP.11, DP.12 e DP.16, mais o DP.14 com `--with-rds`, todos com o link do runbook). Não precisa passar caminho nenhum: o plan pega sozinho o scan mais recente em `outputs/` e grava `outputs/remediation_plan.yaml`, que o remediate lê.
+- **Scan:** DP.1, DP.2 e DP.17 com FAIL no bucket inseguro, DP.3 na chave, DP.6 no secret, DP.7 e DP.10 na fila, DP.8 dizendo que o Macie não está habilitado (e o DP.15 como `NOT_APPLICABLE`), DP.9 e DP.18 sem a SCP e a RCP, DP.11 no certificado, DP.12 no disco, DP.13 com o EBS padrão desligado e DP.16 na policy larga. O bucket de exceção também falha, mas com o dono anotado. E a linha de escopo diz quantos recursos sem a tag ficaram de fora.
+- **Plan:** 9 AUTO (DP.1, DP.2, DP.3, DP.7, DP.9, DP.10, DP.13, DP.17 e DP.18), 2 EXCEPTION (o bucket de exceção) e 5 MANUAL (DP.6, DP.8, DP.11, DP.12 e DP.16, mais o DP.14 com `--with-rds`, todos com o link do runbook). Não precisa passar caminho nenhum: o plan pega sozinho o scan mais recente em `outputs/` e grava `outputs/remediation_plan.yaml`, que o remediate lê.
 - **Dry-run:** só mensagens `DRY-RUN`, inclusive "criaria a chave alias/dp-control-plane".
-- **Apply:** cria a chave do módulo (com rotação e a tag `ManagedBy`), a SCP (anexada à OU `SCP-Lab`), corrige os oito itens AUTO e termina cada um com `VERIFIED`. Rode o scan de novo e eles aparecem como PASS.
+- **Apply:** cria a chave do módulo (com rotação e a tag `ManagedBy`), a SCP e a RCP (anexadas à OU `SCP-Lab`), corrige os nove itens AUTO e termina cada um com `VERIFIED`. Rode o scan de novo e eles aparecem como PASS.
 
 Ou deixe o orquestrador do template fazer tudo:
 
@@ -202,7 +204,7 @@ O `--destroy` desfaz tudo o que o laboratório e o apply criaram, com cuidado:
 - esvazia e apaga os buckets da stack, e apaga a stack (o secret e a fila vão junto, e a chave do laboratório fica 7 dias em `PendingDeletion`);
 - agenda a exclusão, também em 7 dias, da chave `alias/dp-control-plane`, **só** se ela tiver a tag `ManagedBy=aws-data-protection-control-plane` e nada fora do laboratório depender dela (buckets, filas ou grants). Se depender, ela fica e o script avisa;
 - apaga o certificado `dp-lab.example.com` e a stack do banco, se existirem;
-- remove a SCP `scp-dp-encryption-guardrail`, **só** se tiver a tag `ManagedBy` (precisa rodar na conta de gerenciamento);
+- remove a SCP `scp-dp-encryption-guardrail` e a RCP `rcp-dp-data-perimeter`, **só** se tiverem a tag `ManagedBy` (precisa rodar na conta de gerenciamento);
 - **nunca** mexe no Macie nem na criptografia padrão do EBS.
 
 > **Dica para ver o DP.4:** rode o scan logo depois do `--destroy`. A chave do laboratório ainda tem a tag `dp-lab` e está em `PendingDeletion`: o DP.4 aparece como FAIL, e o plan manda para MANUAL. O script não decide sozinho se uma chave vive ou morre. Se mudar de ideia, ainda dá tempo: `aws kms cancel-key-deletion`.
@@ -220,15 +222,15 @@ Ele mostra três cenários: só monitoramento (US$ 0,10 por bucket por mês, mai
 
 ### Quer adicionar um controle novo?
 
-Vamos usar como exemplo o **DP.18: tópico SNS criptografado em repouso**. Ele segue o mesmo caminho do DP.7, da fila SQS:
+Vamos usar como exemplo o **DP.19: tópico SNS criptografado em repouso**. Ele segue o mesmo caminho do DP.7, da fila SQS:
 
-1. **Declare o controle.** Crie `config/controls/DP.18.yaml` com o `id`, a `decision` (`AUTO`), a `action` (`sns_enable_sse`) e o parâmetro da chave (`alias/aws/sns` ou a `alias/dp-control-plane`). O `include` do mapa já lê o arquivo novo. Só com esse arquivo, o scan já avisa: `ERROR NO_CHECK`, porque falta o próximo passo.
-2. **Ensine o inventário e o scanner.** Em `scanner/inventory.py`, um `list_topics` e um `load_topic` (o nome do tópico como locator, com as tags) e um tipo `topic` em `KINDS`. Em `scanner/checks.py`, um `check_topic_encryption` que lê o atributo `KmsMasterKeyId`, registrado em `CHECKS` como `"DP.18": ("topic", ...)`, e uma linha em `EXPECTED`.
+1. **Declare o controle.** Crie `config/controls/DP.19.yaml` com o `id`, a `decision` (`AUTO`), a `action` (`sns_enable_sse`) e o parâmetro da chave (`alias/aws/sns` ou a `alias/dp-control-plane`). O `include` do mapa já lê o arquivo novo. Só com esse arquivo, o scan já avisa: `ERROR NO_CHECK`, porque falta o próximo passo.
+2. **Ensine o inventário e o scanner.** Em `scanner/inventory.py`, um `list_topics` e um `load_topic` (o nome do tópico como locator, com as tags) e um tipo `topic` em `KINDS`. Em `scanner/checks.py`, um `check_topic_encryption` que lê o atributo `KmsMasterKeyId`, registrado em `CHECKS` como `"DP.19": ("topic", ...)`, e uma linha em `EXPECTED`.
 3. **Escreva a correção.** Crie `remediate/sns_enable_sse.py`, que chama `set_topic_attributes` com `KmsMasterKeyId`, sempre respeitando o dry-run, e registre no `REGISTRY` do `remediate/__init__.py`. O `remediate/engine.py` cuida do resto: escopo, exceção, NOOP e `VERIFIED`.
 4. **Libere o serviço.** Adicione `"sns"` ao `SERVICES` do `lib/aws.py` e as permissões `sns:ListTopics`, `sns:ListTagsForResource`, `sns:GetTopicAttributes` e `sns:SetTopicAttributes`.
 5. **Laboratório e testes.** Um `AWS::SNS::Topic` sem `KmsMasterKeyId` e com a tag `dp-lab` no `lab_insecure/dataprotection-lab.yaml`, e um `FakeSNS` no `tests/fakes.py`. Rode os testes e o ciclo.
 
-O passo a passo completo, com o código, está em [docs/novo-controle-dp18.md](docs/novo-controle-dp18.md). Se o arquivo tiver um ID repetido, uma decisão inválida ou um AUTO sem `action`, o scan e o plan param com erro antes de qualquer mudança.
+O passo a passo completo, com o código, está em [docs/novo-controle-dp19.md](docs/novo-controle-dp19.md). Se o arquivo tiver um ID repetido, uma decisão inválida ou um AUTO sem `action`, o scan e o plan param com erro antes de qualquer mudança.
 
 ### O que fica salvo em cada execução
 
@@ -258,9 +260,9 @@ SCP_MASK=0 python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/01_dataprotect
 
 ### Permissões necessárias
 
-- **Scan:** `s3:ListAllMyBuckets`, `s3:GetBucketTagging`, `s3:GetEncryptionConfiguration`, `s3:GetBucketPolicy`, `kms:ListKeys`, `kms:DescribeKey`, `kms:ListAliases`, `kms:ListResourceTags`, `kms:GetKeyRotationStatus`, `kms:GetKeyPolicy`, `secretsmanager:ListSecrets`, `secretsmanager:DescribeSecret`, `sqs:ListQueues`, `sqs:ListQueueTags`, `sqs:GetQueueUrl`, `sqs:GetQueueAttributes`, `macie2:GetMacieSession`, `macie2:GetFindingStatistics`, `s3:GetBucketPublicAccessBlock`, `sqs:GetQueueAttributes` (inclui a policy), `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:GetEbsDefaultKmsKeyId`, `rds:DescribeDBInstances`, `acm:ListCertificates`, `acm:DescribeCertificate`, `acm:ListTagsForCertificate`, `iam:ListPolicies`, `iam:ListPolicyTags`, `iam:GetPolicyVersion`, `organizations:ListPolicies`, `organizations:DescribePolicy`, `organizations:ListTargetsForPolicy` (as de Organizations só na conta de gerenciamento) e `sts:GetCallerIdentity`. Repare: nada de `secretsmanager:GetSecretValue`.
+- **Scan:** `s3:ListAllMyBuckets`, `s3:GetBucketTagging`, `s3:GetEncryptionConfiguration`, `s3:GetBucketPolicy`, `kms:ListKeys`, `kms:DescribeKey`, `kms:ListAliases`, `kms:ListResourceTags`, `kms:GetKeyRotationStatus`, `kms:GetKeyPolicy`, `secretsmanager:ListSecrets`, `secretsmanager:DescribeSecret`, `sqs:ListQueues`, `sqs:ListQueueTags`, `sqs:GetQueueUrl`, `sqs:GetQueueAttributes`, `macie2:GetMacieSession`, `macie2:GetFindingStatistics`, `s3:GetBucketPublicAccessBlock`, `sqs:GetQueueAttributes` (inclui a policy), `ec2:DescribeVolumes`, `ec2:GetEbsEncryptionByDefault`, `ec2:GetEbsDefaultKmsKeyId`, `rds:DescribeDBInstances`, `acm:ListCertificates`, `acm:DescribeCertificate`, `acm:ListTagsForCertificate`, `iam:ListPolicies`, `iam:ListPolicyTags`, `iam:GetPolicyVersion`, `organizations:ListPolicies`, `organizations:DescribePolicy`, `organizations:ListTargetsForPolicy`, `organizations:DescribeOrganization` (as de Organizations só na conta de gerenciamento) e `sts:GetCallerIdentity`. Repare: nada de `secretsmanager:GetSecretValue`.
 - **Estimativa do Macie (script 03):** `s3:ListAllMyBuckets`, `s3:GetBucketTagging` e `cloudwatch:GetMetricStatistics`.
-- **Apply:** além das de scan, `s3:PutEncryptionConfiguration`, `s3:PutBucketPolicy`, `kms:CreateKey`, `kms:TagResource`, `kms:EnableKeyRotation`, `kms:CreateAlias` `sqs:SetQueueAttributes`, `s3:PutBucketPublicAccessBlock`, `ec2:EnableEbsEncryptionByDefault` e, na conta de gerenciamento, `organizations:ListRoots`, `organizations:ListOrganizationalUnitsForParent`, `organizations:CreatePolicy`, `organizations:UpdatePolicy`, `organizations:AttachPolicy` e `organizations:TagResource`. Com o DP.8 em AUTO, também `macie2:EnableMacie`, `macie2:UpdateMacieSession` e `iam:CreateServiceLinkedRole`.
+- **Apply:** além das de scan, `s3:PutEncryptionConfiguration`, `s3:PutBucketPolicy`, `kms:CreateKey`, `kms:TagResource`, `kms:EnableKeyRotation`, `kms:CreateAlias` `sqs:SetQueueAttributes`, `s3:PutBucketPublicAccessBlock`, `ec2:EnableEbsEncryptionByDefault` e, na conta de gerenciamento, `organizations:ListRoots`, `organizations:ListOrganizationalUnitsForParent`, `organizations:EnablePolicyType`, `organizations:CreatePolicy`, `organizations:UpdatePolicy`, `organizations:AttachPolicy` e `organizations:TagResource`. Com o DP.8 em AUTO, também `macie2:EnableMacie`, `macie2:UpdateMacieSession` e `iam:CreateServiceLinkedRole`.
 - **Laboratório:** `cloudformation:*` na stack do lab, a criação e a exclusão dos recursos dela (S3, KMS, Secrets Manager, SQS, EC2/EBS e IAM), `iam:TagPolicy`, `acm:ImportCertificate`, `acm:DeleteCertificate`, `organizations:DetachPolicy`, `organizations:DeletePolicy`, `organizations:ListTagsForResource`, `s3:PutObject`, `s3:ListBucketVersions`, `s3:DeleteObject`, `s3:DeleteObjectVersion`, `kms:ListGrants`, `kms:DeleteAlias` e `kms:ScheduleKeyDeletion`.
 
 ### Quanto custa
@@ -282,7 +284,7 @@ cd ~
 python3 -m unittest discover -s ~/AWS-Data-Protection-as-Control-Plane/tests -v
 ```
 
-Os testes rodam numa conta simulada, sem precisar de AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, os recursos sem a tag ignorados, as decisões do plano (AUTO, MANUAL, EXCEPTION e exceção sem dono), o dry-run sem nenhuma chamada de escrita, o apply seguido de um scan com PASS, o merge do DP.2 mantendo os statements, a chave escolhida pelo dono, o alias de outro dono, o recurso que saiu do escopo, o DP.4 e o DP.5 com recursos simulados, o Macie em AUTO, os erros do mapa, o setup, o `--list` e o destroy do laboratório, a SCP (criar, atualizar, repetir e recusar alvo desconhecido ou raiz), o EBS padrão, o certificado, as regras de menor privilégio, o Macie com achados, a estimativa de custo do Macie e o modo gravação (tela, CSV e `summary.md` mascarados; YAML e JSON reais; `--no-mask` e `SCP_MASK=0`).
+Os testes rodam numa conta simulada, sem precisar de AWS, e validam cada chamada contra o modelo oficial da API do botocore. Eles cobrem o scan do laboratório sem escrita, os recursos sem a tag ignorados, as decisões do plano (AUTO, MANUAL, EXCEPTION e exceção sem dono), o dry-run sem nenhuma chamada de escrita, o apply seguido de um scan com PASS, o merge do DP.2 mantendo os statements, a chave escolhida pelo dono, o alias de outro dono, o recurso que saiu do escopo, o DP.4 e o DP.5 com recursos simulados, o Macie em AUTO, os erros do mapa, o setup, o `--list` e o destroy do laboratório, a SCP e a RCP (criar, habilitar o tipo, atualizar, repetir e recusar alvo desconhecido ou raiz), o EBS padrão, o certificado, as regras de menor privilégio, o Macie com achados, a estimativa de custo do Macie e o modo gravação (tela, CSV e `summary.md` mascarados; YAML e JSON reais; `--no-mask` e `SCP_MASK=0`).
 
 ### Onde fica cada coisa
 
@@ -298,22 +300,22 @@ AWS-Data-Protection-as-Control-Plane/
 ├── config/
 │   ├── protection_map.yaml             # O cérebro: escopo, exceções e include
 │   ├── macie_pricing.yaml              # Preços do Macie usados pelo script 03
-│   └── controls/DP.1.yaml … DP.17.yaml # Um arquivo por controle
+│   └── controls/DP.1.yaml … DP.18.yaml # Um arquivo por controle
 ├── scanner/
 │   ├── inventory.py                    # Lista e lê buckets, chaves, secrets, filas, discos, bancos, certificados e policies (só leitura)
-│   └── checks.py                       # Avalia DP.1 a DP.17
+│   └── checks.py                       # Avalia DP.1 a DP.18
 ├── remediate/                          # engine.py (o passo a passo) e uma correção pequena por ação
 ├── lab_insecure/                       # CloudFormation do laboratório (e do banco opcional)
 ├── lib/                                # Clientes AWS, saídas, policies, escopo, leitor do mapa e mask.py (modo gravação)
 ├── tests/                              # Testes offline
 ├── reports/                            # Relatórios consolidados
 ├── outputs/                            # Saídas de cada execução
-└── docs/                               # Arquitetura, controles, topologia, exercícios e o passo a passo do DP.18
+└── docs/                               # Arquitetura, controles, topologia, exercícios e o passo a passo do DP.19
 ```
 
 ### Desafio da semana
 
-Escreva o **DP.18: tópico SNS criptografado em repouso**! Siga o passo a passo de [docs/novo-controle-dp18.md](docs/novo-controle-dp18.md), use o DP.7 como modelo, coloque um tópico inseguro no laboratório e mande um pull request. Os melhores aparecem no próximo episódio. E no final, não esqueça do `--destroy`.
+Escreva o **DP.19: tópico SNS criptografado em repouso**! Siga o passo a passo de [docs/novo-controle-dp19.md](docs/novo-controle-dp19.md), use o DP.7 como modelo, coloque um tópico inseguro no laboratório e mande um pull request. Os melhores aparecem no próximo episódio. E no final, não esqueça do `--destroy`.
 
 ### Próximo episódio
 
@@ -343,7 +345,7 @@ This repository answers three questions with the series contract (scan, plan, re
 | DP.6 | Secrets Manager secret with rotation | MANUAL, with runbook |
 | DP.7 | SQS queue encrypted at rest | AUTO (`sqs_enable_sse`, SSE-SQS by default) |
 | DP.8 | Amazon Macie enabled in the region | MANUAL because of cost; flip to AUTO with `action: macie_enable` |
-| DP.9 | SCP `scp-dp-encryption-guardrail` attached (denies unencrypted EBS/RDS, disabling EBS default encryption, non-TLS calls) | AUTO (`org_scp_encryption_guardrail`): management account only, attaches to the OU in `params.target_name` |
+| DP.9 | SCP `scp-dp-encryption-guardrail` attached (denies unencrypted EBS/RDS and disabling EBS default encryption) | AUTO (`org_scp_encryption_guardrail`): management account only, attaches to the OU in `params.target_name` |
 | DP.10 | SQS queue policy denies non-TLS requests | AUTO (`sqs_deny_insecure_transport`) |
 | DP.11 | ACM certificate issued, strong key, more than 30 days to expiry | MANUAL |
 | DP.12 | EBS volume encrypted | MANUAL (an existing volume cannot be encrypted in place) |
@@ -352,8 +354,9 @@ This repository answers three questions with the series contract (scan, plan, re
 | DP.15 | No open sensitive-data findings in Macie | MANUAL |
 | DP.16 | IAM policy without whole-service or sensitive reads on `Resource "*"` | MANUAL |
 | DP.17 | S3 Block Public Access fully on | AUTO (`s3_bucket_block_public_access`) |
+| DP.18 | RCP `rcp-dp-data-perimeter` attached: denies non-TLS requests and access from outside the organization on S3, SQS, KMS and Secrets Manager (AWS service principals exempt) | AUTO (`org_rcp_data_perimeter`): enables the RCP policy type, management account only |
 
-The six practices: (1) mandatory encryption with an SCP, (2) data in transit (TLS and certificates), (3) data at rest (S3, SQS, EBS, RDS), (4) PII discovery and the Macie cost estimate (`scripts/03_macie_cost_estimate.py`), (5) access control (least-privilege IAM, Block Public Access), (6) where keys live (KMS, ACM, Secrets Manager). Five exercises cover all of them: [docs/exercicios.md](docs/exercicios.md).
+The six practices: (1) mandatory encryption and a data perimeter with an SCP (EBS/RDS) and an RCP (TLS and org-only access), (2) data in transit (TLS and certificates), (3) data at rest (S3, SQS, EBS, RDS), (4) PII discovery and the Macie cost estimate (`scripts/03_macie_cost_estimate.py`), (5) access control (least-privilege IAM, Block Public Access), (6) where keys live (KMS, ACM, Secrets Manager). Five exercises cover all of them: [docs/exercicios.md](docs/exercicios.md).
 
 ### Safety rails
 
@@ -385,7 +388,7 @@ About US$ 1/month per KMS key (prorated hourly), about US$ 0.40/month for the se
 
 ### Adding a control
 
-DP.18 (SNS topic encrypted at rest) is the worked example and this week's challenge: a `config/controls/DP.18.yaml` file, an inventory kind and a check in `scanner/`, a `remediate/sns_enable_sse.py` action in the `REGISTRY`, `"sns"` in `lib/aws.py`, and a lab resource plus a fake for the tests. See [docs/novo-controle-dp18.md](docs/novo-controle-dp18.md).
+DP.19 (SNS topic encrypted at rest) is the worked example and this week's challenge: a `config/controls/DP.19.yaml` file, an inventory kind and a check in `scanner/`, a `remediate/sns_enable_sse.py` action in the `REGISTRY`, `"sns"` in `lib/aws.py`, and a lab resource plus a fake for the tests. See [docs/novo-controle-dp19.md](docs/novo-controle-dp19.md).
 
 ### Outputs and tests
 
