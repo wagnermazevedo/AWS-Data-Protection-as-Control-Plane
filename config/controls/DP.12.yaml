@@ -1,0 +1,9 @@
+id: DP.12
+title: "Disco EBS cifrado"
+decision: MANUAL
+securityhub_id: EC2.3
+severity: MEDIUM
+reason: "Volume existente não pode ser cifrado no lugar: é preciso snapshot, cópia cifrada, novo volume e troca na instância (com janela de parada)"
+runbook: "https://docs.aws.amazon.com/ebs/latest/userguide/ebs-encryption.html"
+mitre:
+  - T1530      # Data from Cloud Storage

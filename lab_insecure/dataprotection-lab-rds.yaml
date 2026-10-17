@@ -1,0 +1,33 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  OPCIONAL (99 --with-rds). Banco RDS sem criptografia de storage, para o DP.14.
+  Custo: cerca de US$ 0,02 por hora (db.t4g.micro + 20 GB gp3), uns US$ 15/mês se ficar ligado.
+  A criação leva cerca de 10 minutos. Precisa de uma VPC padrão na região.
+  Apague no mesmo dia: python3 scripts/99_dataprotection_lab_setup.py --destroy.
+
+Resources:
+  LabDb:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBInstanceIdentifier: dp-lab-db
+      Engine: mysql
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: 20
+      StorageType: gp3
+      StorageEncrypted: false
+      MasterUsername: dplabadmin
+      ManageMasterUserPassword: true
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 0
+      DeletionProtection: false
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+
+Outputs:
+  LabDbName:
+    Value: !Ref LabDb

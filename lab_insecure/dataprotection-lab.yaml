@@ -1,0 +1,179 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Laboratório inseguro do AWS Data Protection as Control Plane. Cria recursos com
+  falhas de proteção de dados de propósito, todos com a tag dp-lab=true, que é o
+  escopo do módulo. Use SOMENTE numa conta de testes. Custo: cerca de US$ 1/mês
+  pela chave KMS, US$ 0,40/mês pelo secret e US$ 0,08/mês pelo disco de 1 GB,
+  proporcionais ao tempo de uso.
+
+Resources:
+  # DP.1, DP.2 e DP.17: só SSE-S3, nenhuma regra de TLS e sem Block Public Access. O remediate corrige os três.
+  # A bucket policy já tem um statement: o DP.2 tem que mantê-lo ao juntar o dele.
+  InsecureBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      # Sufixo tirado do ID da stack: nome único sem o número da conta (o test-control-plane.sh mascara números de conta).
+      BucketName: !Sub
+        - "dp-lab-insecure-${Suffix}"
+        - Suffix: !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # DP.17: Block Public Access desligado de propósito (a policy abaixo não abre nada, mas a trava está solta).
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        IgnorePublicAcls: false
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+
+  InsecureBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref InsecureBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAccountRead
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: s3:GetObject
+            Resource: !Sub "${InsecureBucket.Arn}/*"
+
+  # Mesmo problema, mas com exceção documentada e dono: vira EXCEPTION no plano, não remediação.
+  ExceptionBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub
+        - "dp-lab-exception-${Suffix}"
+        - Suffix: !Select [0, !Split ["-", !Select [2, !Split ["/", !Ref "AWS::StackId"]]]]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+        - Key: dp-exception
+          Value: "Integracao legada sem suporte a SSE-KMS ate 2026-12-31"
+        - Key: exception-owner
+          Value: data-platform-team
+
+  # DP.3: chave do cliente sem rotação. No delete da stack, a exclusão é agendada para 7 dias.
+  LabKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: "dp-lab: chave sem rotacao (DP.3)"
+      EnableKeyRotation: false
+      PendingWindowInDays: 7
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EnableIAMPolicies
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: "kms:*"
+            Resource: "*"
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+
+  LabKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/dp-lab-no-rotation
+      TargetKeyId: !Ref LabKey
+
+  # DP.6: secret sem rotação. O valor é de mentira; o scan nunca lê o valor de um secret.
+  LabSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: dp-lab/demo-app/db-password
+      Description: "dp-lab: secret de mentira, sem rotacao (DP.6)"
+      SecretString: '{"username":"demo","password":"nao-e-uma-senha-de-verdade"}'
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+
+  # DP.7: fila sem criptografia em repouso.
+  LabQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: dp-lab-orders
+      SqsManagedSseEnabled: false
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+
+  # DP.12: disco de dados EBS de 1 GB sem cifra. DeletionPolicy Delete: sem isso o CloudFormation deixaria um snapshot.
+  LabVolume:
+    Type: AWS::EC2::Volume
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Size: 1
+      VolumeType: gp3
+      Encrypted: false
+      Tags:
+        - Key: dp-lab
+          Value: "true"
+        - Key: Environment
+          Value: lab
+        - Key: Name
+          Value: dp-lab-data-disk
+
+  # DP.16: policy larga demais (serviço de dados inteiro em Resource "*"). Não está anexada a ninguém.
+  # O CloudFormation não etiqueta ManagedPolicy: o script 99 coloca a tag dp-lab=true depois.
+  LabDataAdmin:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: "dp-lab: acesso amplo demais a dados (DP.16)"
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EverythingOnData
+            Effect: Allow
+            Action:
+              - "s3:*"
+              - "kms:*"
+              - "secretsmanager:*"
+            Resource: "*"
+
+Outputs:
+  InsecureBucketName:
+    Value: !Ref InsecureBucket
+  ExceptionBucketName:
+    Value: !Ref ExceptionBucket
+  LabKeyId:
+    Value: !Ref LabKey
+  LabKeyAlias:
+    Value: !Ref LabKeyAlias
+  LabSecretName:
+    Value: dp-lab/demo-app/db-password
+  LabQueueName:
+    Value: !GetAtt LabQueue.QueueName
+  LabVolumeId:
+    Value: !Ref LabVolume
+  LabPolicyArn:
+    Value: !Ref LabDataAdmin

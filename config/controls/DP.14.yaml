@@ -1,0 +1,9 @@
+id: DP.14
+title: "Banco RDS com storage cifrado"
+decision: MANUAL
+securityhub_id: RDS.3
+severity: HIGH
+reason: "Banco existente não pode ser cifrado no lugar: é preciso snapshot, cópia cifrada e restauração em uma nova instância"
+runbook: "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Overview.Encryption.html"
+mitre:
+  - T1530      # Data from Cloud Storage

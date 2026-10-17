@@ -1,0 +1,10 @@
+id: DP.5
+title: "Key policy da chave KMS libera Principal \"*\" sem condição"
+decision: MANUAL
+severity: HIGH
+# Sem securityhub_id: o Security Hub não tem um controle equivalente para a key policy
+# (o IAM Access Analyzer é quem aponta chaves acessíveis de fora da conta).
+reason: "Reescrever key policy por script pode trancar a chave para sempre; revise o statement e restrinja por conta (aws:PrincipalAccount) ou organização"
+runbook: "https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-overview.html"
+mitre:
+  - T1078.004  # Valid Accounts: Cloud Accounts

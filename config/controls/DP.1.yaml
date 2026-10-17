@@ -1,0 +1,15 @@
+id: DP.1
+title: "Bucket S3 com criptografia padrão SSE-KMS e S3 Bucket Key"
+decision: AUTO
+action: s3_bucket_kms_encryption
+securityhub_id: S3.17
+severity: MEDIUM
+params:
+  # Chave gerenciada pelo módulo: criada se não existir, com a tag
+  # ManagedBy=aws-data-protection-control-plane e rotação automática ligada.
+  # Se o bucket já usa uma chave KMS escolhida pelo dono, ela é mantida:
+  # o remediate só liga o Bucket Key.
+  kms_alias: alias/dp-control-plane
+note: "Vale para objetos novos. Quem grava e lê o bucket passa a precisar de kms:GenerateDataKey e kms:Decrypt na chave."
+mitre:
+  - T1530      # Data from Cloud Storage

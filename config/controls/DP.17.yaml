@@ -1,0 +1,9 @@
+id: DP.17
+title: "Bucket com S3 Block Public Access ligado"
+decision: AUTO
+action: s3_bucket_block_public_access
+securityhub_id: S3.8
+severity: HIGH
+note: "Bucket que precisa ser público de propósito (site estático) entra como exceção, com dono e justificativa."
+mitre:
+  - T1530      # Data from Cloud Storage

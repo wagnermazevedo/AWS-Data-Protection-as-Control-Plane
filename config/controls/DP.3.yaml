@@ -1,0 +1,9 @@
+id: DP.3
+title: "Chave KMS gerenciada pelo cliente com rotação automática"
+decision: AUTO
+action: kms_enable_rotation
+securityhub_id: KMS.4
+severity: MEDIUM
+# Chaves gerenciadas pela AWS (aws/s3, aws/sqs...) já giram sozinhas e ficam de fora.
+# Chaves assimétricas, HMAC e com material importado não aceitam rotação automática: NOT_APPLICABLE.
+mitre: []

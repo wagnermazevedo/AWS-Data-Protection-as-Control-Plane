@@ -1,0 +1,39 @@
+apiVersion: dataprotection.shcp/v1
+kind: ProtectionMap
+
+# Mapa declarativo de proteção de dados: para cada controle, o destino já está
+# decidido antes do problema aparecer.
+#   AUTO   -> o remediate corrige, confere de novo e marca VERIFIED
+#   MANUAL -> fica para revisão humana, com motivo e runbook
+# EXCEPTION não se declara aqui: vem da tag de exceção no próprio recurso.
+
+# Escopo: QUEM o módulo pode tocar. Por segurança, o padrão são só os recursos
+# do laboratório (lab_insecure/), com TODAS as tags abaixo. Buckets, chaves,
+# secrets e filas sem essas tags nem entram no scan.
+#   mode: tagged -> só recursos com as tags de `tag` (padrão)
+#   mode: all    -> todos os recursos da conta na região. Use com calma:
+#                   rode o dry-run e leia o plano antes de qualquer apply.
+targets:
+  mode: tagged
+  tag:
+    dp-lab: "true"
+
+# Um recurso com esta tag não é corrigido, mas também não é ignorado: vira
+# EXCEPTION no plano, com justificativa (valor da tag) e dono (tag de dono).
+# Exceção sem dono volta para MANUAL.
+exception:
+  tag_key: dp-exception
+  owner_tag_key: exception-owner
+
+# Um arquivo por controle em config/controls/. Para adicionar um controle,
+# crie config/controls/DP.N.yaml; o scan e o plan leem todos automaticamente.
+# Para desligar um controle sem apagar o arquivo, use `enabled: false` nele.
+include:
+  - controls/*.yaml
+
+# Controles também podem ser declarados aqui mesmo, se preferir:
+# controls:
+#   DP.18:
+#     title: "..."
+#     decision: MANUAL
+#     reason: "..."

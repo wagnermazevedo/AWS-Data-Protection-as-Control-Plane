@@ -1,0 +1,9 @@
+id: DP.4
+title: "Chave KMS agendada para exclusão"
+decision: MANUAL
+securityhub_id: KMS.3
+severity: CRITICAL
+reason: "Cancelar (ou deixar seguir) a exclusão de uma chave é decisão humana: confira no CloudTrail quem agendou e o que ela protege"
+runbook: "https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys-scheduling-key-deletion.html"
+mitre:
+  - T1485      # Data Destruction

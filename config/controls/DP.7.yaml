@@ -1,0 +1,12 @@
+id: DP.7
+title: "Fila SQS criptografada em repouso"
+decision: AUTO
+action: sqs_enable_sse
+securityhub_id: SQS.1
+severity: MEDIUM
+params:
+  # Vazio: usa SSE-SQS (SqsManagedSseEnabled), sem custo de KMS.
+  # Prefere sua própria chave? Coloque o alias aqui, por exemplo alias/dp-control-plane.
+  kms_key: null
+mitre:
+  - T1530      # Data from Cloud Storage

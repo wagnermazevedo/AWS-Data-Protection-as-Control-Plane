@@ -1,0 +1,8 @@
+id: DP.10
+title: "Fila SQS nega requisições sem TLS (aws:SecureTransport)"
+decision: AUTO
+action: sqs_deny_insecure_transport
+severity: MEDIUM
+note: "O statement DenyInsecureTransport é juntado à queue policy; os outros statements ficam intactos."
+mitre:
+  - T1557      # Adversary-in-the-Middle

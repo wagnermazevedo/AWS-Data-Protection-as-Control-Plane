@@ -1,0 +1,9 @@
+id: DP.6
+title: "Secret do Secrets Manager com rotação automática"
+decision: MANUAL
+securityhub_id: SecretsManager.1
+severity: MEDIUM
+reason: "Rotação precisa de uma Lambda que saiba trocar a credencial no sistema de destino (banco, API); ligar sem ela quebra a aplicação"
+runbook: "https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotating-secrets.html"
+mitre:
+  - T1552      # Unsecured Credentials

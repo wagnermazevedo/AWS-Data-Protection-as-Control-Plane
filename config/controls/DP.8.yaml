@@ -1,0 +1,12 @@
+id: DP.8
+title: "Amazon Macie habilitado na região"
+decision: MANUAL
+securityhub_id: Macie.1
+severity: MEDIUM
+reason: "Macie cobra por bucket monitorado e por GB analisado (30 dias de teste grátis); ligar é decisão de custo"
+runbook: "https://docs.aws.amazon.com/macie/latest/user/getting-started.html"
+# Quer que o remediate ligue o Macie? Troque para:
+#   decision: AUTO
+#   action: macie_enable
+mitre:
+  - T1530      # Data from Cloud Storage

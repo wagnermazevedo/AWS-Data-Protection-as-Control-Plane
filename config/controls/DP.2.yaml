@@ -1,0 +1,9 @@
+id: DP.2
+title: "Bucket policy nega requisições sem TLS (aws:SecureTransport)"
+decision: AUTO
+action: s3_bucket_deny_insecure_transport
+securityhub_id: S3.5
+severity: MEDIUM
+note: "O statement DenyInsecureTransport é juntado à policy existente; os outros statements ficam intactos."
+mitre:
+  - T1557      # Adversary-in-the-Middle

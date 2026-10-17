@@ -1,0 +1,9 @@
+id: DP.11
+title: "Certificado ACM válido, com chave forte e longe do vencimento"
+decision: MANUAL
+securityhub_id: ACM.1
+severity: HIGH
+reason: "Renovar ou trocar um certificado exige validar o domínio (DNS) ou reimportar o certificado; quem decide é o dono do domínio"
+runbook: "https://docs.aws.amazon.com/acm/latest/userguide/managed-renewal.html"
+mitre:
+  - T1557      # Adversary-in-the-Middle

@@ -1,0 +1,11 @@
+# Preços do Amazon Macie usados pelo scripts/03_macie_cost_estimate.py.
+# Fonte: https://aws.amazon.com/macie/pricing/ (região us-east-1, conferido em 2026-10-17).
+# Preço muda: confira a página antes de decidir e ajuste aqui. O resultado é ORDEM DE GRANDEZA, não fatura.
+region: us-east-1
+checked_at: "2026-10-17"
+bucket_per_month: 0.10          # US$ por bucket S3 monitorado por mês
+objects_per_100k_per_month: 0.01  # US$ por 100 mil objetos monitorados por mês
+gb_inspected: 1.00              # US$ por GB de dado inspecionado (descoberta direcionada e automática)
+automated_free_gb: 1            # GB grátis por mês na descoberta automática
+trial_days: 30                  # teste grátis de 30 dias para conta nova no Macie
+trial_inspected_gb: 150         # até 150 GB inspecionados no teste (descoberta direcionada não entra)

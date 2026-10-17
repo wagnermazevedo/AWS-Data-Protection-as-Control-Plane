@@ -1,0 +1,9 @@
+id: DP.16
+title: "Policy IAM sem acesso amplo a dados (least privilege)"
+decision: MANUAL
+securityhub_id: IAM.1
+severity: HIGH
+reason: "Apertar uma policy exige saber o que a aplicação realmente usa; use o IAM Access Analyzer (gerar policy a partir do CloudTrail) e troque para ações e recursos específicos"
+runbook: "https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-policy-generation.html"
+mitre:
+  - T1078      # Valid Accounts

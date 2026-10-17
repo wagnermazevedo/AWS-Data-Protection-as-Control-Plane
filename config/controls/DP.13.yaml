@@ -1,0 +1,11 @@
+id: DP.13
+title: "Criptografia padrão do EBS ligada na região"
+decision: AUTO
+action: ec2_enable_ebs_default_encryption
+securityhub_id: EC2.7
+severity: MEDIUM
+note: "Vale só para volumes novos. Os volumes antigos aparecem no DP.12."
+# params:
+#   kms_alias: alias/dp-control-plane   # usa a chave do módulo em vez da aws/ebs
+mitre:
+  - T1530      # Data from Cloud Storage

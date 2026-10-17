@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 900" width="1100" height="900" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title>AWS Data Protection as Control Plane: a topologia</title>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker><marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2e9e62"/></marker></defs>
+<rect x="0" y="0" width="1100" height="900" rx="16" fill="#ffffff"/>
+<text x="32" y="44" font-size="22" font-weight="700" fill="#111827">AWS Data Protection as Control Plane: a topologia</text>
+<text x="32" y="70" font-size="14" fill="#4b5563">Três perguntas: o dado está cifrado? Quem controla a chave? Eu consigo provar? Só nos recursos com a tag dp-lab=true</text>
+<rect x="32" y="92" width="1036" height="76" rx="10" fill="#f4f0fd" stroke="#7b5cd6" stroke-width="1.6"/>
+<text x="46" y="116" font-size="14.5" font-weight="700" fill="#3d2a7a">AWS CloudShell  ·  conta de testes  ·  sempre a partir do $HOME (cd ~)</text>
+<text x="46" y="138" font-size="12" fill="#374151" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">python3 ~/AWS-Data-Protection-as-Control-Plane/scripts/00_dataprotection_scan.py --region us-east-1</text>
+<text x="46" y="156" font-size="12.5" fill="#374151">01 sem argumentos (acha o scan mais recente)  ·  02 --region us-east-1 --mode dry-run | apply  ·  99 --destroy</text>
+<path d="M550,168 L550,204" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="32" y="204" width="1036" height="252" rx="14" fill="#eef4ff" fill-opacity="0.45" stroke="#3b6fd8" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="48" y="228" font-size="13" font-weight="700" fill="#1e3a7a" letter-spacing="0.4">REPOSITÓRIO  ·  AWS-Data-Protection-as-Control-Plane</text>
+<rect x="56" y="240" width="200" height="104" rx="10" fill="#fff6e5" stroke="#d18a14" stroke-width="1.6"/>
+<text x="70" y="264" font-size="14.5" font-weight="700" fill="#6b4405">99 · Lab setup</text>
+<text x="70" y="286" font-size="12.5" fill="#374151">CloudFormation em</text>
+<text x="70" y="304" font-size="12.5" fill="#374151">lab_insecure/, tudo com</text>
+<text x="70" y="322" font-size="12.5" fill="#374151">a tag dp-lab=true</text>
+<rect x="296" y="240" width="200" height="104" rx="10" fill="#eef4ff" stroke="#3b6fd8" stroke-width="1.6"/>
+<text x="310" y="264" font-size="14.5" font-weight="700" fill="#1e3a7a">00 · Scan</text>
+<rect x="443" y="249" width="43" height="20" rx="10" fill="#3b6fd8"/>
+<text x="464.5" y="263" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">SÓ LÊ</text>
+<text x="310" y="286" font-size="12.5" fill="#374151">só recursos com a tag</text>
+<text x="310" y="304" font-size="12.5" fill="#374151">nunca lê o valor de</text>
+<text x="310" y="322" font-size="12.5" fill="#374151">um secret · DP.1 a DP.8</text>
+<rect x="536" y="240" width="200" height="104" rx="10" fill="#e9f7f8" stroke="#2a9aa6" stroke-width="1.6"/>
+<text x="550" y="264" font-size="14.5" font-weight="700" fill="#114e55">01 · Plan</text>
+<rect x="676" y="249" width="50" height="20" rx="10" fill="#2a9aa6"/>
+<text x="701.0" y="263" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DECIDE</text>
+<text x="550" y="286" font-size="12.5" fill="#374151">AUTO · MANUAL</text>
+<text x="550" y="304" font-size="12.5" fill="#374151">EXCEPTION · NO_ACTION</text>
+<text x="550" y="322" font-size="12.5" fill="#374151">preview do impacto</text>
+<rect x="776" y="240" width="268" height="104" rx="10" fill="#ecf8f1" stroke="#2e9e62" stroke-width="1.6"/>
+<text x="790" y="264" font-size="14.5" font-weight="700" fill="#145233">02 · Remediate</text>
+<rect x="977" y="249" width="57" height="20" rx="10" fill="#2e9e62"/>
+<text x="1005.5" y="263" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DRY-RUN</text>
+<text x="790" y="286" font-size="12.5" fill="#374151">confere escopo e exceção</text>
+<text x="790" y="304" font-size="12.5" fill="#374151">ao vivo, corrige e</text>
+<text x="790" y="322" font-size="12.5" fill="#374151">lê de novo → VERIFIED</text>
+<path d="M496,292 L536,292" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M736,292 L776,292" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="516" y="284" font-size="11" fill="#4b5563" text-anchor="middle">YAML</text>
+<text x="756" y="284" font-size="11" fill="#4b5563" text-anchor="middle">plano</text>
+<rect x="296" y="366" width="440" height="72" rx="10" fill="#e9f7f8" stroke="#2a9aa6" stroke-width="1.6"/>
+<text x="310" y="390" font-size="14.5" font-weight="700" fill="#114e55">config/protection_map.yaml + controls/DP.1 … DP.8.yaml</text>
+<text x="310" y="412" font-size="12.5" fill="#374151">escopo (targets.tag)  ·  exceção com dono  ·  um arquivo por controle</text>
+<path d="M636,366 L636,346" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="776" y="366" width="268" height="72" rx="10" fill="#f3f4f6" stroke="#8b93a1" stroke-width="1.6"/>
+<text x="790" y="390" font-size="14.5" font-weight="700" fill="#2f3542">outputs/ (pasta por execução)</text>
+<text x="790" y="412" font-size="12.5" fill="#374151">YAML · JSON · CSV · summary.md</text>
+<path d="M910,344 L910,366" fill="none" stroke="#4b5563" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="32" y="496" width="1036" height="330" rx="14" fill="#f3f4f6" fill-opacity="0.45" stroke="#8b93a1" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="48" y="520" font-size="13" font-weight="700" fill="#2f3542" letter-spacing="0.4">CONTA AWS DE TESTES  ·  us-east-1  ·  ESCOPO: SÓ O QUE TEM A TAG dp-lab=true</text>
+<rect x="56" y="536" width="186" height="124" rx="10" fill="#fdeeee" stroke="#d0473f" stroke-width="1.6"/>
+<text x="70" y="560" font-size="14.5" font-weight="700" fill="#7a1f1a">Amazon S3</text>
+<rect x="182" y="545" width="50" height="20" rx="10" fill="#d0473f"/>
+<text x="207.0" y="559" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DP.1-2</text>
+<text x="70" y="582" font-size="12.5" fill="#374151">dp-lab-insecure-…</text>
+<text x="70" y="600" font-size="12.5" fill="#374151">SSE-S3 → SSE-KMS</text>
+<text x="70" y="618" font-size="12.5" fill="#374151">+ S3 Bucket Key</text>
+<text x="70" y="636" font-size="12.5" fill="#374151">+ DenyInsecureTransport</text>
+<rect x="254" y="536" width="196" height="124" rx="10" fill="#fdeeee" stroke="#d0473f" stroke-width="1.6"/>
+<text x="268" y="560" font-size="14.5" font-weight="700" fill="#7a1f1a">AWS KMS</text>
+<rect x="390" y="545" width="50" height="20" rx="10" fill="#d0473f"/>
+<text x="415.0" y="559" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DP.3-5</text>
+<text x="268" y="582" font-size="12.5" fill="#374151">dp-lab-no-rotation</text>
+<text x="268" y="600" font-size="12.5" fill="#374151">rotação → ligada</text>
+<text x="268" y="618" font-size="12.5" fill="#374151">DP.4 e DP.5: MANUAL</text>
+<text x="268" y="636" font-size="12.5" fill="#374151">alias/dp-control-plane</text>
+<rect x="462" y="536" width="206" height="124" rx="10" fill="#fff6e5" stroke="#d18a14" stroke-width="1.6"/>
+<text x="476" y="560" font-size="14.5" font-weight="700" fill="#6b4405">Secrets Manager</text>
+<rect x="622" y="545" width="36" height="20" rx="10" fill="#d18a14"/>
+<text x="640.0" y="559" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DP.6</text>
+<text x="476" y="582" font-size="12.5" fill="#374151">dp-lab/demo-app/db-password</text>
+<text x="476" y="600" font-size="12.5" fill="#374151">sem rotação: MANUAL</text>
+<text x="476" y="618" font-size="12.5" fill="#374151">o scan nunca lê o valor</text>
+<rect x="680" y="536" width="176" height="124" rx="10" fill="#fdeeee" stroke="#d0473f" stroke-width="1.6"/>
+<text x="694" y="560" font-size="14.5" font-weight="700" fill="#7a1f1a">Amazon SQS</text>
+<rect x="810" y="545" width="36" height="20" rx="10" fill="#d0473f"/>
+<text x="828.0" y="559" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DP.7</text>
+<text x="694" y="582" font-size="12.5" fill="#374151">dp-lab-orders</text>
+<text x="694" y="600" font-size="12.5" fill="#374151">sem SSE → SSE-SQS</text>
+<rect x="868" y="536" width="176" height="124" rx="10" fill="#f4f0fd" stroke="#7b5cd6" stroke-width="1.6"/>
+<text x="882" y="560" font-size="14.5" font-weight="700" fill="#3d2a7a">Amazon Macie</text>
+<rect x="998" y="545" width="36" height="20" rx="10" fill="#7b5cd6"/>
+<text x="1016.0" y="559" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">DP.8</text>
+<text x="882" y="582" font-size="12.5" fill="#374151">desligado na região</text>
+<text x="882" y="600" font-size="12.5" fill="#374151">MANUAL por custo</text>
+<text x="882" y="618" font-size="12.5" fill="#374151">o --destroy não toca</text>
+<rect x="56" y="680" width="470" height="56" rx="10" fill="#fff6e5" stroke="#d18a14" stroke-width="1.6"/>
+<text x="70" y="704" font-size="14.5" font-weight="700" fill="#6b4405">Bucket dp-lab-exception-…</text>
+<rect x="459" y="689" width="57" height="20" rx="10" fill="#d18a14"/>
+<text x="487.5" y="703" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">EXCEÇÃO</text>
+<text x="70" y="726" font-size="12.5" fill="#374151">dp-exception + exception-owner → EXCEPTION; sem dono, MANUAL</text>
+<rect x="546" y="680" width="498" height="56" rx="10" fill="#f3f4f6" stroke="#8b93a1" stroke-width="1.6"/>
+<text x="560" y="704" font-size="14.5" font-weight="700" fill="#2f3542">Recursos sem a tag dp-lab (produção)</text>
+<rect x="998" y="689" width="36" height="20" rx="10" fill="#8b93a1"/>
+<text x="1016.0" y="703" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">FORA</text>
+<text x="560" y="726" font-size="12.5" fill="#374151">fora do escopo: o scan só conta, o remediate nunca toca</text>
+<text x="56" y="768" font-size="13" fill="#1e3a7a" text-anchor="start" font-weight="700">O dado está cifrado?</text>
+<text x="56" y="788" font-size="12" fill="#4b5563" text-anchor="start">DP.1 · DP.2 · DP.7</text>
+<text x="392" y="768" font-size="13" fill="#1e3a7a" text-anchor="start" font-weight="700">Quem controla a chave?</text>
+<text x="392" y="788" font-size="12" fill="#4b5563" text-anchor="start">DP.3 · DP.4 · DP.5</text>
+<text x="728" y="768" font-size="13" fill="#1e3a7a" text-anchor="start" font-weight="700">Eu consigo provar?</text>
+<text x="728" y="788" font-size="12" fill="#4b5563" text-anchor="start">DP.6 · DP.8 · outputs como evidência</text>
+<path d="M156,344 L156,536" fill="none" stroke="#d18a14" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="108.0" y="463" width="96.0" height="18" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="156" y="476" font-size="12" fill="#6b4405" text-anchor="middle">cria a stack</text>
+<path d="M396,344 L396,352 L276,352 L276,536" fill="none" stroke="#3b6fd8" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="217.5" y="463" width="117.0" height="18" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="276" y="476" font-size="12" fill="#1e3a7a" text-anchor="middle">lê (só leitura)</text>
+<path d="M1044,300 L1058,300 L1058,478 L760,478 L760,536" fill="none" stroke="#2e9e62" stroke-width="1.8" marker-end="url(#ahg)"/>
+<rect x="803.0" y="459" width="194.0" height="18" rx="4" fill="#ffffff" fill-opacity="0.92"/>
+<text x="900" y="472" font-size="12" fill="#145233" text-anchor="middle">corrige (apply) + VERIFIED</text>
+<text x="550" y="864" font-size="13" fill="#7a1f1a" text-anchor="middle" font-weight="700" font-style="italic">Criptografia que ninguém consegue provar que está ligada é só uma boa intenção.</text>
+</svg>

@@ -1,0 +1,8 @@
+id: DP.15
+title: "Sem achados de dado sensível (PII) abertos no Macie"
+decision: MANUAL
+severity: HIGH
+reason: "Dado sensível achado pelo Macie precisa de dono: apagar, mascarar, cifrar com chave própria ou justificar. Só a pessoa responsável pelo dado decide"
+runbook: "https://docs.aws.amazon.com/macie/latest/user/findings.html"
+mitre:
+  - T1530      # Data from Cloud Storage
